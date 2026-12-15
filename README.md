@@ -77,8 +77,9 @@ Hybrid-Movie-Recommendation-System/
 │   └── README.md
 │
 ├── src/
-│   ├── user_based.py
-│   ├── item_based.py
+│   ├── user_based_recommender.py
+│   ├── item_based_recommender.py
+|   ├── item_based_recommender_v2.py
 │   ├── hybrid_model.py
 │   └── optimization.py
 │
