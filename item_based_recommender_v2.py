@@ -11,6 +11,8 @@
 
 import pandas as pd
 import numpy as np
+from evaluation_metrics import ndcg_hesapla
+from evaluation_metrics import rmse_hesapla
 
 pd.set_option('display.max_columns', None)
 pd.set_option('display.width', 500)
@@ -218,21 +220,7 @@ def item_based_adaylari_filtrele(film_benzerlikleri_df, referans_film_isimleri, 
 # *********************************************************
 # 8. AYNI FİLME GELEN BENZERLİKLERİ BİRLEŞTİRME
 # *********************************************************
-"""
-def item_based_skorlari_hesapla(item_based_adaylar):
 
-    item_based_skorlar = item_based_adaylar.groupby("title").agg(
-        ortalama_korelasyon=("korelasyon", "mean"),
-        benzedigi_film_sayisi=("referans_film", "count")
-    ).reset_index()
-
-    item_based_skorlar = item_based_skorlar.sort_values(
-        by="ortalama_korelasyon",
-        ascending=False
-    )
-
-    return item_based_skorlar
-"""
 def item_based_skorlari_hesapla(item_based_adaylar, referans_filmler, alpha=0.7):
     """
     Her aday film için:
@@ -326,17 +314,9 @@ def item_based_oneri_listesi_olustur(item_based_skorlar, filmler, top_n=10):
     )[["movieId", "title", "predicted_rating", "ortalama_korelasyon", "final_score", "benzedigi_film_sayisi", "genres"]].head(top_n)
 
     return item_based_liste
-# *********************************************************
-# 10. RMSE HESABI
-# *********************************************************
-
-def rmse_hesapla(gercek_degerler, tahmin_degerleri):
-    hata = gercek_degerler - tahmin_degerleri
-    return np.sqrt(np.mean(hata ** 2))
-
 
 # *********************************************************
-# 11. TESTTE TAHMİN ÜRETME
+# 10. TESTTE TAHMİN ÜRETME
 # *********************************************************
 
 def item_based_test_tahminleri_uret(
@@ -348,9 +328,9 @@ def item_based_test_tahminleri_uret(
 ):
     hedef_test_puanlari = test_puanlar[test_puanlar["userId"] == hedef_kullanici].copy()
 
-    print("\n===================================")
+    print("\n********************************************")
     print(" ITEM-BASED TEST DEĞERLENDİRME ")
-    print("===================================")
+    print("********************************************")
     print("Hedef kullanıcı:", hedef_kullanici)
     print("Kullanıcının testteki kayıt sayısı:", len(hedef_test_puanlari))
 
@@ -369,6 +349,7 @@ def item_based_test_tahminleri_uret(
     referans_film_puanlari = referans_filmler[["title", "movieId", "rating"]].copy()
 
     print("\nReferans film puanları:")
+    print("********************************************")
     print(referans_film_puanlari)
 
     item_based_test_tahminleri = []
@@ -429,14 +410,15 @@ def item_based_test_tahminleri_uret(
     )
 
     print("\nItem-based test tahminleri:")
+    print("********************************************")
     print(item_based_test_tahminleri.head(10))
-    print("Tahmin yapılabilen test film sayısı:", len(item_based_test_tahminleri))
+    print("\nTahmin yapılabilen test film sayısı:", len(item_based_test_tahminleri))
 
     return hedef_test_puanlari, referans_film_puanlari, item_based_test_tahminleri
 
 
 # *********************************************************
-# 12. ANA FONKSİYON
+# 11. ANA FONKSİYON
 # *********************************************************
 
 def item_based_modelini_calistir_v2(
@@ -450,6 +432,7 @@ def item_based_modelini_calistir_v2(
     min_degerlendirme=100,
     top_n=10
 ):
+    print("\nITEM BASED MODEL ÇALIŞIYOR...")
     filmler, puanlar = veriyi_oku(film_yolu, puan_yolu)
 
     train_puanlar, test_puanlar = kullanici_bazli_train_test_ayir(
@@ -463,7 +446,8 @@ def item_based_modelini_calistir_v2(
         film_sayisi=film_sayisi
     )
 
-    print("\nReferans alınan son yüksek puanlı 5 film:\n")
+    print("\nReferans alınan son yüksek puanlı 5 film:")
+    print("********************************************")
     print(referans_filmler[["userId", "movieId", "title", "genres", "rating", "timestamp"]])
 
     (
@@ -478,6 +462,7 @@ def item_based_modelini_calistir_v2(
         min_degerlendirme=min_degerlendirme)
 
     print("\nEn çok değerlendirilen filmler:")
+    print("********************************************")
     print(filmlerin_degerlendirme_sayilari.sort_values("count", ascending=False).head(10))
 
     print(
@@ -487,35 +472,37 @@ def item_based_modelini_calistir_v2(
 
     print("Yeterli değerlendirilen kayıt sayısı:", len(yeterli_degerlendirilmis_filmler))
 
-#----------------------------------------------------
+# *********************************************************
 # REFERANS FİLM İSİMLERİNİN ALINMASI
-#----------------------------------------------------
+# *********************************************************
     referans_film_isimleri = referans_filmler["title"].tolist()
 
-    print("\nReferans film isimleri:\n")
+    print("\nReferans film isimleri:")
+    print("********************************************")
     print(referans_film_isimleri)
 
-#----------------------------------------------------
+# *********************************************************
 #  HER REFERANS FİLM İÇİN FİLM-FİLM BENZERLİĞİ HESAPLAMA
-#----------------------------------------------------
+# *********************************************************
     film_benzerlikleri_df = referans_filmlerden_benzerlik_hesapla(
         kullanici_film_matrisi,
         referans_film_isimleri
     )
 
-    print("\nHam film benzerlikleri:\n")
+    print("\nHam film benzerlikleri:")
+    print("********************************************")
     print(film_benzerlikleri_df.head(20))
 
-#----------------------------------------------------
+# *********************************************************
 # KULLANICININ ZATEN İZLEDİĞİ FİLMLERİ BULMA
-#----------------------------------------------------
+# *********************************************************
 
     kullanicinin_izledigi_filmler = kullanicinin_izledigi_filmleri_getir(
         kullanici_film_matrisi,hedef_kullanici)
     
-#----------------------------------------------------
+# *********************************************************
 # REFERANS FİLMLERİ VE ZATEN İZLENENLERİ ÇIKARMA
-#----------------------------------------------------
+# *********************************************************
 
     item_based_adaylar = item_based_adaylari_filtrele(
         film_benzerlikleri_df,
@@ -523,24 +510,26 @@ def item_based_modelini_calistir_v2(
         kullanicinin_izledigi_filmler
     )
 
-    print("\nFiltrelenmiş item-based adaylar:\n")
+    print("\nFiltrelenmiş item-based adaylar:")
+    print("********************************************")
     print(item_based_adaylar.head(20))
     print("Kalan aday sayısı:", len(item_based_adaylar))
 
-#----------------------------------------------------
+# *********************************************************
 # AYNI FİLME GELEN BENZERLİK SKORLARINI BİRLEŞTİRME
-#----------------------------------------------------
+# *********************************************************
 
     #item_based_skorlar = item_based_skorlari_hesapla(item_based_adaylar)
 
     item_based_skorlar = item_based_skorlari_hesapla(item_based_adaylar, referans_filmler, alpha=0.7)
 
-    print("\nBirleştirilmiş item-based skorlar:\n")
+    print("\nBirleştirilmiş item-based skorlar:")
+    print("********************************************")
     print(item_based_skorlar.head(10))
 
-#----------------------------------------------------
+# *********************************************************
 # FİLM BİLGİLERİNİ EKLEYİP FİNAL ITEM-BASED LİSTEYİ OLUŞTURMA
-#----------------------------------------------------
+# *********************************************************
 
     item_based_liste = item_based_oneri_listesi_olustur(
         item_based_skorlar,
@@ -548,11 +537,12 @@ def item_based_modelini_calistir_v2(
         top_n=top_n
     )
 
-    print("\nItem-based önerilen filmler:\n")
+    print("\nItem-based önerilen filmler:")
+    print("********************************************")
     print(item_based_liste)
-#----------------------------------------------------
-# ITEM-BASED MODEL İÇİN TESTTE TAHMİN VE RMSE HESABI
-#----------------------------------------------------
+# *********************************************************
+# ITEM-BASED MODEL İÇİN TESTTE TAHMİN VE DEĞERLENDİRME HESABI
+# *********************************************************
 
     hedef_test_puanlari, referans_film_puanlari, item_based_test_tahminleri = item_based_test_tahminleri_uret(
         hedef_kullanici=hedef_kullanici,
@@ -566,10 +556,16 @@ def item_based_modelini_calistir_v2(
         item_based_test_tahminleri["actual_rating"].to_numpy(),
         item_based_test_tahminleri["predicted_rating"].to_numpy()
     )
+    item_based_ndcg = ndcg_hesapla(
+        item_based_test_tahminleri["actual_rating"].to_numpy(),
+        item_based_test_tahminleri["predicted_rating"].to_numpy(),
+        k=10
+    )
+    print("Item-based NDCG@10:", round(item_based_ndcg, 4))
 
-    print("\n===================================")
+    print("\n**********************************")
     print(" ITEM-BASED TEST SONUCU ")
-    print("===================================")
+    print("**********************************")
     print("Hedef kullanıcı:", hedef_kullanici)
     print("Kullanıcıya ait test kayıt sayısı:", len(hedef_test_puanlari))
     print("Tahmin yapılabilen test kayıt sayısı:", len(item_based_test_tahminleri))
@@ -578,14 +574,17 @@ def item_based_modelini_calistir_v2(
         round(len(item_based_test_tahminleri) / len(hedef_test_puanlari) * 100, 2)
         if len(hedef_test_puanlari) > 0 else 0
     )
+    print("-------------------------------")
     print("Item-based RMSE:", item_based_rmse)
+    print("Item-based NDCG@10:", item_based_ndcg)
+    print("-------------------------------")
 
-    return item_based_liste, item_based_rmse
+    return item_based_liste, item_based_rmse, item_based_ndcg
 
 
 # *********************************************************
-# 13. DOSYA DOĞRUDAN ÇALIŞTIRILIRSA
+# 12. ÇALIŞTIRILIRSA
 # *********************************************************
 
 if __name__ == "__main__":
-    item_based_liste, item_based_rmse = item_based_modelini_calistir_v2()
+    item_based_liste, item_based_rmse, item_based_ndcg = item_based_modelini_calistir_v2()
