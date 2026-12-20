@@ -4,7 +4,8 @@
 
 import pandas as pd
 import numpy as np
-import matplotlib.pyplot as plt
+from evaluation_metrics import rmse_hesapla
+from evaluation_metrics import ndcg_hesapla
 
 pd.set_option('display.max_columns', None)
 pd.set_option('display.width', 500)
@@ -185,15 +186,7 @@ def benzer_kullanici_sec(hedef_korelasyonlar_df, hedef_kullanici_adi="hedef kull
 
 
 #*********************************************************
-# 7. RMSE
-#*********************************************************
-def rmse_hesapla(gercek_degerler, tahmin_degerleri):
-    hata = gercek_degerler - tahmin_degerleri
-    return np.sqrt(np.mean(hata ** 2))
-
-
-#*********************************************************
-# 8. ANA FONKSİYON
+# 7. ANA FONKSİYON
 #*********************************************************
 def user_based_modelini_calistir(
     film_yolu="dataset1m/movies.dat",
@@ -204,8 +197,8 @@ def user_based_modelini_calistir(
     min_degerlendirme=100,
     bias=0.4
 ):
+    print("\nUSER BASED MODEL ÇALIŞIYOR...")
     filmler, puanlar = veriyi_oku(film_yolu, puan_yolu)
-
     train_puanlar, test_puanlar = kullanici_bazli_train_test_ayir(
         puanlar,
         train_orani=train_orani,
@@ -218,7 +211,7 @@ def user_based_modelini_calistir(
     veri_ozeti_yazdir(test_puanlar, "TEST VERİSİ")
 
     #*********************************************************
-    # 9. TRAIN VERİSİNİN MODEL İÇİN HAZIRLANMASI
+    # 8. TRAIN VERİSİNİN MODEL İÇİN HAZIRLANMASI
     #*********************************************************
 
     egitim = train_puanlar[["userId", "movieId", "rating"]]
@@ -237,7 +230,7 @@ def user_based_modelini_calistir(
     birlesik_tablo.info()
 
     #*********************************************************
-    # 10. FİLM DEĞERLENDİRME SAYILARININ HESAPLANMASI
+    # 9. FİLM DEĞERLENDİRME SAYILARININ HESAPLANMASI
     #*********************************************************
 
     filmlerin_degerlendirme_sayilari = (
@@ -266,7 +259,7 @@ def user_based_modelini_calistir(
           len(yeterli_degerlendirilmis_filmler))
 
     #*********************************************************
-    # 11. KULLANICI-FİLM MATRİSİ
+    # 10. KULLANICI-FİLM MATRİSİ
     #*********************************************************
 
     kullanici_film_matrisi = yeterli_degerlendirilmis_filmler.pivot_table(
@@ -279,7 +272,7 @@ def user_based_modelini_calistir(
     #print(kullanici_film_matrisi.shape)
 
     #*********************************************************
-    # 12. AZ POPÜLER FİLMLERİN İNCELENMESİ
+    # 11. AZ POPÜLER FİLMLERİN İNCELENMESİ
     #*********************************************************
 
     az_populer_filmler = birlesik_tablo[
@@ -308,7 +301,7 @@ def user_based_modelini_calistir(
         values="rating")
 
     #*********************************************************
-    # 13. POPÜLERLİK KATSAYILARI
+    # 12. POPÜLERLİK KATSAYILARI
     #*********************************************************
 
     popularite_tablosu = (
@@ -329,7 +322,7 @@ def user_based_modelini_calistir(
     print(normalize_popularite_tablosu.head(10))
 
     #*********************************************************
-    # 14. TAVSİYE YAPILACAK KULLANICININ BELİRLENMESİ
+    # 13. TAVSİYE YAPILACAK KULLANICININ BELİRLENMESİ
     #*********************************************************
 
     if rasgele_kullanici not in kullanici_film_matrisi.index:
@@ -342,7 +335,7 @@ def user_based_modelini_calistir(
             rasgele_kullanici_film_matrisi.notna().any()].to_list())
 
     #*********************************************************
-    # 15. ORTAK FİLM İZLEYEN KULLANICILARIN BULUNMASI
+    # 14. ORTAK FİLM İZLEYEN KULLANICILARIN BULUNMASI
     #*********************************************************
 
     izlenen_filmler_df = kullanici_film_matrisi[izlenen_filmler]
@@ -364,7 +357,7 @@ def user_based_modelini_calistir(
           max(max_ortak_film_sayilari["film_sayisi"]))
 
     #*********************************************************
-    # 16. EN AZ %80 ORTAK FİLM İZLEYEN KULLANICILAR
+    # 15. EN AZ %80 ORTAK FİLM İZLEYEN KULLANICILAR
     #*********************************************************
     # Hedef kullanıcının kendisi hariç diğer kullanıcıların ortak film sayıları
     # benzerlik hesabında kndisinin hariç tutmak için rasgele_kullanici'yi filtreliyoruz
@@ -388,7 +381,7 @@ def user_based_modelini_calistir(
     print("Ortak kullanıcı sayısı:", len(ortak_film_izleyen_kullanicilar))
 
     #*********************************************************
-    # 17. KORELASYON HESABI
+    # 16. KORELASYON HESABI
     #*********************************************************
 
     # Aday kullanıcıların sırasını koruyarak rasgele_kullanici'yı listeye ekliyoruz
@@ -429,7 +422,7 @@ def user_based_modelini_calistir(
     print("\nRasgele kullanıcının en yüksek korelasyon değeri:", max_korelasyon)
 
     #*********************************************************
-    # 18. BENZER KULLANICILARIN SEÇİLMESİ
+    # 17. BENZER KULLANICILARIN SEÇİLMESİ
     #*********************************************************
     # Hedef kullanıcının diğer kullanıcılarla olan korelasyon satırları
     hedef_korelasyonlar = korelasyon_verisi[
@@ -442,7 +435,7 @@ def user_based_modelini_calistir(
     )
 
     #*********************************************************
-    # 19. BENZER KULLANICILARIN TRAIN PUANLAMALARI
+    # 18. BENZER KULLANICILARIN TRAIN PUANLAMALARI
     #*********************************************************
 
     benzer_kullanicilarin_puanlamalari = benzer_kullanicilar.merge(
@@ -462,7 +455,7 @@ def user_based_modelini_calistir(
     print(benzer_kullanicilarin_puanlamalari.head(10))
 
     #*********************************************************
-    # 20. AĞIRLIKLI ORTALAMA SCORE
+    # 19. AĞIRLIKLI ORTALAMA SCORE
     #*********************************************************
 
     benzer_kullanicilarin_puanlamalari["weighted_rating"] = (
@@ -471,7 +464,7 @@ def user_based_modelini_calistir(
     )
 
     #*********************************************************
-    # 21. HER FİLM İÇİN AĞIRLIKLI ORTALAMA
+    # 20. HER FİLM İÇİN AĞIRLIKLI ORTALAMA
     #*********************************************************
 
     tavsiyeler = benzer_kullanicilarin_puanlamalari.groupby("movieId").agg(
@@ -501,7 +494,7 @@ def user_based_modelini_calistir(
     print(tavsiyeler.head(10))
 
     #*********************************************************
-    # 22. ÖNERİLECEK FİLMLER
+    # 21. ÖNERİLECEK FİLMLER
     #*********************************************************
 
     tavsiye_edilecek_filmler = tavsiyeler[
@@ -509,7 +502,7 @@ def user_based_modelini_calistir(
     ].sort_values("normalized_weighted_rating", ascending=False)
 
     #*********************************************************
-    # 23. FİLM İSİMLERİNİN ALINMASI
+    # 22. FİLM İSİMLERİNİN ALINMASI
     #*********************************************************
 
     user_based_liste = tavsiye_edilecek_filmler.merge(
@@ -528,7 +521,7 @@ def user_based_modelini_calistir(
     print(user_based_liste)
 
     #*********************************************************
-    # 24. SADECE HEDEF KULLANICI İÇİN TEST MODELİNİN HAZIRLANMASI
+    # 23. SADECE HEDEF KULLANICI İÇİN TEST MODELİNİN HAZIRLANMASI
     #*********************************************************
 
     # Sadece TRAIN verisinden kullanıcı-film matrisi oluşturuyoruz.
@@ -551,7 +544,7 @@ def user_based_modelini_calistir(
     normalize_popularite_tablosu_eval = normalize_populerlik(popularite_tablosu_eval)
 
     #*********************************************************
-    # 25. SADECE RASTGELE KULLANICI İÇİN TEST VERİSİNİN ALINMASI
+    # 24. SADECE RASTGELE KULLANICI İÇİN TEST VERİSİNİN ALINMASI
     #*********************************************************
 
     hedef_kullanici = rasgele_kullanici
@@ -571,7 +564,7 @@ def user_based_modelini_calistir(
         raise ValueError(f"Kullanıcı {hedef_kullanici} train matrisinde bulunamadı.")
 
     #*********************************************************
-    # 26. HEDEF KULLANICININ TRAIN PROFİLİNİN ALINMASI
+    # 25. HEDEF KULLANICININ TRAIN PROFİLİNİN ALINMASI
     #*********************************************************
 
     hedef_profil = train_kullanici_film_matrisi.loc[hedef_kullanici]
@@ -587,7 +580,7 @@ def user_based_modelini_calistir(
         )
 
     #*********************************************************
-    # 27. ORTAK FİLM İZLEYEN KULLANICILARIN BULUNMASI
+    # 26. ORTAK FİLM İZLEYEN KULLANICILARIN BULUNMASI
     #*********************************************************
 
     ortak_film_sayilari = train_kullanici_film_matrisi.loc[
@@ -615,7 +608,7 @@ def user_based_modelini_calistir(
     print("Ortak kullanıcı sayısı:", len(ortak_film_izleyen_kullanicilar))
 
     #*********************************************************
-    # 28. TESTTE KORELASYON HESABI
+    # 27. TESTTE KORELASYON HESABI
     #*********************************************************
 
     # Korelasyon sadece hedef kullanıcı + aday kullanıcılar arasında,
@@ -644,7 +637,7 @@ def user_based_modelini_calistir(
         raise ValueError(f"Kullanıcı {hedef_kullanici} için korelasyon değeri üretilemedi.")
 
     #*********************************************************
-    # 29. TESTTE BENZER KULLANICILARIN SEÇİLMESİ
+    # 28. TESTTE BENZER KULLANICILARIN SEÇİLMESİ
     #*********************************************************
 
     hedef_korelasyonlar_eval_df = hedef_korelasyonlar_eval.reset_index()
@@ -656,7 +649,7 @@ def user_based_modelini_calistir(
     )
 
     #*********************************************************
-    # 30. HEDEF KULLANICININ TEST FİLMLERİ İÇİN TAHMİN ÜRETİLMESİ
+    # 29. HEDEF KULLANICININ TEST FİLMLERİ İÇİN TAHMİN ÜRETİLMESİ
     #*********************************************************
 
     hedef_test_filmleri = hedef_test_puanlari["movieId"].unique()
@@ -675,7 +668,7 @@ def user_based_modelini_calistir(
         )
 
     #*********************************************************
-    # 31. TESTTE AĞIRLIKLI ORTALAMA SCORE HESABI
+    # 30. TESTTE AĞIRLIKLI ORTALAMA SCORE HESABI
     #*********************************************************
 
     komsu_puanlari["weighted_rating"] = (
@@ -683,7 +676,7 @@ def user_based_modelini_calistir(
     )
 
     #*********************************************************
-    # 32. TESTTE HER FİLM İÇİN AĞIRLIKLI ORTALAMA HESABI
+    # 31. TESTTE HER FİLM İÇİN AĞIRLIKLI ORTALAMA HESABI
     #*********************************************************
 
     film_tahminleri = komsu_puanlari.groupby("movieId").agg(
@@ -711,7 +704,7 @@ def user_based_modelini_calistir(
         )
 
     #*********************************************************
-    # 33. GERÇEK TEST PUANLARI İLE EŞLEŞTİRME
+    # 32. GERÇEK TEST PUANLARI İLE EŞLEŞTİRME
     #*********************************************************
 
     gercek_puanlar = hedef_test_puanlari[["userId", "movieId", "rating"]].rename(
@@ -730,7 +723,7 @@ def user_based_modelini_calistir(
         )
 
     #*********************************************************
-    # 34. BIAS UYGULAMASI
+    # 33. BIAS UYGULAMASI
     #*********************************************************
 
     hedef_test_tahminleri["predicted_rating"] = (
@@ -743,7 +736,7 @@ def user_based_modelini_calistir(
     )
 
     #*********************************************************
-    # 35. RMSE HESABI
+    # 34. DOĞRULUK DEĞERLENDİRME
     #*********************************************************
 
     kullanici_rmse = rmse_hesapla(
@@ -751,8 +744,15 @@ def user_based_modelini_calistir(
         hedef_test_tahminleri["predicted_rating"].to_numpy()
     )
 
+    kullanici_ndcg = ndcg_hesapla(
+        hedef_test_tahminleri["actual_rating"].to_numpy(),
+        hedef_test_tahminleri["predicted_rating"].to_numpy(),
+        k=10
+    )
+    print("User-based NDCG@10:", round(kullanici_ndcg, 4))
+
     #*********************************************************
-    # 36. SONUÇLAR
+    # 35. SONUÇLAR
     #*********************************************************
 
     print("\n**********************************")
@@ -763,7 +763,10 @@ def user_based_modelini_calistir(
     print("Kullanıcıya ait test kayıt sayısı:", len(hedef_test_puanlari))
     print("Tahmin yapılabilen test kayıt sayısı:", len(hedef_test_tahminleri))
     print("Tahmin kapsamı (%):",round(len(hedef_test_tahminleri) / len(hedef_test_puanlari) * 100, 2)if len(hedef_test_puanlari) > 0 else 0)
+    print("-------------------------------")
     print("User-based RMSE:", kullanici_rmse)
+    print("User-based NDCG@10:", kullanici_ndcg)
+    print("-------------------------------")
     print("\nİlk tahminler:")
     print("******************************")
     print(hedef_test_tahminleri[["userId", "movieId", "actual_rating", "predicted_rating"]].head(10))
@@ -771,11 +774,11 @@ def user_based_modelini_calistir(
     print("******************************")
     print(user_based_liste)
 
-    return user_based_liste, kullanici_rmse
+    return user_based_liste, kullanici_rmse, kullanici_ndcg
 
 
 #*********************************************************
-# 9. DOSYA DOĞRUDAN ÇALIŞTIRILIRSA
+# 9. ÇALIŞTIRILIRSA
 #*********************************************************
 if __name__ == "__main__":
-    user_based_liste, kullanici_rmse = user_based_modelini_calistir()
+    user_based_liste, kullanici_rmse, kullanici_ndcg = user_based_modelini_calistir()
