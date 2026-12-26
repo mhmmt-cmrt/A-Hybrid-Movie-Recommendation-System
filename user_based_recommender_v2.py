@@ -155,7 +155,7 @@ def film_puanlarini_tahmin_et(havuz, train_puanlar, kullanici_ortalamalari,
     toplam_oylar = tahminler["movieId"].map(train_puanlar.groupby("movieId").size())
 
     return tahminler[
-        (tahminler["oy_sayisi"] >= min_oy) & (toplam_oylar > oy_siniri)
+        (tahminler["oy_sayisi"] >= min_oy) & (toplam_oylar >= oy_siniri)
     ].reset_index(drop=True)
 
 
@@ -202,7 +202,7 @@ def user_based_modelini_calistir_v2(
     bias=0.4,
     komsu_sayisi=40,   # film başına en fazla komşu
     min_oy=5,          # tahmin için gereken en az komşu oyu
-    oy_siniri=50       # film toplamda bundan fazla oy almış olmalı
+    oy_siniri=100       # film toplamda bundan fazla oy almış olmalı
 ):
     print("\nUSER BASED MODEL V2 ÇALIŞIYOR...")
     filmler, puanlar = veriyi_oku(film_yolu, puan_yolu)
