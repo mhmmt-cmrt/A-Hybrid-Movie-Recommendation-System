@@ -4,8 +4,8 @@
 
 import pandas as pd
 import numpy as np
-from evaluation_metrics import rmse_hesapla
-from evaluation_metrics import ndcg_hesapla
+from evaluation_metrics import rmse_hesapla,ndcg_hesapla
+from evaluation_metrics import mae_hesapla, ap_hesapla
 
 pd.set_option('display.max_columns', None)
 pd.set_option('display.width', 500)
@@ -204,7 +204,7 @@ def user_based_modelini_calistir_v2(
     min_oy=5,          # tahmin için gereken en az komşu oyu
     oy_siniri=50       # film toplamda bundan fazla oy almış olmalı
 ):
-    print("\nUSER BASED MODEL ÇALIŞIYOR...")
+    print("\nUSER BASED MODEL V2 ÇALIŞIYOR...")
     filmler, puanlar = veriyi_oku(film_yolu, puan_yolu)
     train_puanlar, test_puanlar = kullanici_bazli_train_test_ayir(
         puanlar,
@@ -605,15 +605,20 @@ def user_based_modelini_calistir_v2(
 
     kullanici_rmse = rmse_hesapla(
         hedef_test_tahminleri["actual_rating"].to_numpy(),
-        hedef_test_tahminleri["predicted_rating"].to_numpy()
-    )
+        hedef_test_tahminleri["predicted_rating"].to_numpy())
 
     kullanici_ndcg = ndcg_hesapla(
         hedef_test_tahminleri["actual_rating"].to_numpy(),
         hedef_test_tahminleri["predicted_rating"].to_numpy(),
-        k=10
-    )
-    print("User-based NDCG@10:", round(kullanici_ndcg, 4))
+        k=10)
+
+    kullanici_mae = mae_hesapla(
+        hedef_test_tahminleri["actual_rating"], 
+        hedef_test_tahminleri["predicted_rating"])
+    
+    kullanici_ap= ap_hesapla(
+        hedef_test_tahminleri["actual_rating"], 
+        hedef_test_tahminleri["predicted_rating"])
 
     #*********************************************************
     # 29. SONUÇLAR
@@ -630,6 +635,8 @@ def user_based_modelini_calistir_v2(
     print("-------------------------------")
     print("User-based RMSE:", kullanici_rmse)
     print("User-based NDCG@10:", kullanici_ndcg)
+    print("User-based MAE:", kullanici_mae)
+    print("User-based AP@10:", kullanici_ap)
     print("-------------------------------")
     print("\nİlk tahminler:")
     print("******************************")
