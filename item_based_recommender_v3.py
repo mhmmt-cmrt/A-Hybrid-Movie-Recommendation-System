@@ -15,8 +15,8 @@
 
 import pandas as pd
 import numpy as np
-from evaluation_metrics import ndcg_hesapla
-from evaluation_metrics import rmse_hesapla
+from evaluation_metrics import rmse_hesapla,ndcg_hesapla
+from evaluation_metrics import mae_hesapla, ap_hesapla
 
 pd.set_option('display.max_columns', None)
 pd.set_option('display.width', 500)
@@ -490,6 +490,14 @@ def item_based_modelini_calistir_v3(
         k=10
     )
 
+    item_based_mae = mae_hesapla(
+            item_based_test_tahminleri["actual_rating"], 
+            item_based_test_tahminleri["predicted_rating"])
+        
+    item_based_ap= ap_hesapla(
+            item_based_test_tahminleri["actual_rating"], 
+            item_based_test_tahminleri["predicted_rating"])
+
     print("\n**********************************")
     print(" ITEM-BASED TEST SONUCU ")
     print("**********************************")
@@ -504,6 +512,8 @@ def item_based_modelini_calistir_v3(
     print("-------------------------------")
     print("Item-based RMSE:", item_based_rmse)
     print("Item-based NDCG@10:", item_based_ndcg)
+    print("Item-based MAE:", item_based_mae)
+    print("Item-based AP@10:", item_based_ap)
     print("-------------------------------")
 
     return item_based_liste, item_based_rmse, item_based_ndcg
