@@ -11,7 +11,7 @@ import user_based_recommender_v2 as v2
 bias_degerleri = [0.0, 0.2, 0.4, 0.6, 0.8]
 hedef_kullanici = 25
 
-modeller = {"v1": v1, "v2": v2}
+modeller = {"v1": v1.user_based_modelini_calistir, "v2": v2.user_based_modelini_calistir_v2}
 
 #*********************************************************
 # 1. FİLMLERİN POPÜLERLİĞİ (TRAIN verisinde aldıkları oy sayısı)
@@ -32,10 +32,10 @@ for model_adi, model in modeller.items():
 
         # Modellerin kendi uzun çıktıları gizlenir
         with contextlib.redirect_stdout(io.StringIO()):
-            oneri_listesi, rmse, ndcg = model.user_based_modelini_calistir(
+                oneri_listesi, rmse, ndcg = model(
                 rasgele_kullanici=hedef_kullanici,
                 bias=b
-            )
+        )
 
         # Popülerlik: önerilen filmlerin ortalama oy sayısı (düşük = daha az bilinen filmler)
         sonuclar.append({
