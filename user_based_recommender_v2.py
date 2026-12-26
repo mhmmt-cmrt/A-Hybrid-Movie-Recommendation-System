@@ -192,7 +192,7 @@ def komsulari_sec_ve_tahmin_et(korelasyonlar_df, train_puanlar, hedef_kullanici,
 #*********************************************************
 # 7. ANA FONKSİYON
 #*********************************************************
-def user_based_modelini_calistir(
+def user_based_modelini_calistir_v2(
     film_yolu="dataset1m/movies.dat",
     puan_yolu="dataset1m/ratings.dat",
     train_orani=0.70,
@@ -645,4 +645,4 @@ def user_based_modelini_calistir(
 # 9. KOŞMA
 #*********************************************************
 if __name__ == "__main__":
-    user_based_liste, kullanici_rmse, kullanici_ndcg = user_based_modelini_calistir()
+    user_based_liste, kullanici_rmse, kullanici_ndcg = user_based_modelini_calistir_v2()
