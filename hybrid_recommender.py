@@ -3,8 +3,11 @@ import pandas as pd
 import numpy as np
 from collections import defaultdict
 from sklearn.preprocessing import MinMaxScaler
-from item_based_recommender_v2 import item_based_modelini_calistir_v2
 from item_based_recommender    import item_based_modelini_calistir
+from item_based_recommender_v2 import item_based_modelini_calistir_v2
+from item_based_recommender_v3 import item_based_modelini_calistir_v3
+
+
 from user_based_recommender    import user_based_modelini_calistir, veriyi_oku
 from user_based_recommender    import kullanici_bazli_train_test_ayir
 from user_based_recommender_v2 import user_based_modelini_calistir_v2, veriyi_oku
@@ -27,8 +30,8 @@ filmler, puanlar = veriyi_oku(film_yolu, puan_yolu)
 
 user_based_liste, user_based_rmse,user_based_ndcg  = user_based_modelini_calistir_v2(rasgele_kullanici=25)
 
-# final scoruna göre liste gelir
-item_based_liste, item_based_rmse,item_based_ndcg = item_based_modelini_calistir_v2(hedef_kullanici=25)
+#item_based_liste, item_based_rmse,item_based_ndcg = item_based_modelini_calistir_v2(hedef_kullanici=25)
+item_based_liste, item_based_rmse,item_based_ndcg = item_based_modelini_calistir_v3(hedef_kullanici=25)
 
 
 
@@ -62,7 +65,7 @@ def hybrid_recommend(user_df, item_df,
                      user_id_col='movieId',
                      user_score_col='normalized_weighted_rating',
                      item_id_col='movieId',
-                     item_score_col='ortalama_korelasyon',
+                     item_score_col='predicted_rating',
                      top_n=10):
     
     # 1. Ağırlıkları hesapla
