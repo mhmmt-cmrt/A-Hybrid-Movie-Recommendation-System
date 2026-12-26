@@ -94,7 +94,7 @@ def normalize_populerlik(popularite_tablosu):
 
 
 #*********************************************************
-# 5. KOMŞU HAVUZUNUN OLUŞTURULMASI (V6 yöntemi)
+# 5. KOMŞU HAVUZUNUN OLUŞTURULMASI
 #*********************************************************
 def komsu_havuzu_olustur(korelasyonlar_df, en_az_ortak_film):
     """
@@ -441,8 +441,9 @@ def user_based_modelini_calistir(
     #kullanıcının zaten izlediği filmleri tavsiye listesinden çıkarıyoruz
 
     user_based_liste = user_based_liste[
-        ~user_based_liste["title"].isin(izlenen_filmler)].head(10)
-
+        # Kullanıcının eğitim verisinde puanladığı tüm filmler listeden çıkarılır
+        ~user_based_liste["movieId"].isin(train_puanlar.loc[train_puanlar["userId"] == rasgele_kullanici, "movieId"])].head(10)
+    
     print("\nUser-based önerilen filmler:")
     print("***************************************************************\n")
     print(user_based_liste)
