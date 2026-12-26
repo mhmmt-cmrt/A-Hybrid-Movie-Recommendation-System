@@ -26,7 +26,7 @@ kullanici_sayisi = 1000
 bias = 0.4
 komsu_sayisi = 40
 min_oy = 5
-oy_siniri = 50
+oy_siniri = 99
 min_degerlendirme = 100
 aday_sayisi = 100
 
