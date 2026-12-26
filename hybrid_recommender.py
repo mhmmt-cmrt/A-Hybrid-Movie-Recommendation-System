@@ -3,15 +3,12 @@ import pandas as pd
 import numpy as np
 from collections import defaultdict
 from sklearn.preprocessing import MinMaxScaler
-from item_based_recommender    import item_based_modelini_calistir
-from item_based_recommender_v2 import item_based_modelini_calistir_v2
+#from item_based_recommender    import item_based_modelini_calistir
+#from item_based_recommender_v2 import item_based_modelini_calistir_v2
 from item_based_recommender_v3 import item_based_modelini_calistir_v3
+#from user_based_recommender    import user_based_modelini_calistir, veriyi_oku,kullanici_bazli_train_test_ayir
+from user_based_recommender_v2 import user_based_modelini_calistir_v2, veriyi_oku, kullanici_bazli_train_test_ayir
 
-
-from user_based_recommender    import user_based_modelini_calistir, veriyi_oku
-from user_based_recommender    import kullanici_bazli_train_test_ayir
-from user_based_recommender_v2 import user_based_modelini_calistir_v2, veriyi_oku
-from user_based_recommender_v2 import kullanici_bazli_train_test_ayir
 
 pd.set_option('display.max_columns', None)
 pd.set_option('display.width', 500)
@@ -130,6 +127,11 @@ def hybrid_recommend(user_df, item_df,
     ).merge(
     item_based_liste[item_sutunlari],on="movieId",how="outer")
 
+    # Filmin hangi modelden geldiği: UB (user-based), IB (item-based) veya ikisi birden
+    ub_var = hybrid_df["movieId"].isin(user_df["movieId"])
+    ib_var = hybrid_df["movieId"].isin(item_df["movieId"])
+    hybrid_df.insert(2, "kaynak", np.select([ub_var & ib_var, ub_var], ["UB+IB", "UB"], default="IB"))
+
     # Hybrid score'a göre büyükten küçüğe sırala
     hybrid_df.sort_values(
         by="hybrid_score",
@@ -192,6 +194,7 @@ def nis_film_ekle(
         nis_satir = {col: "-" for col in hybrid_df.columns}
         nis_satir["movieId"] = secilen["movieId"]
         nis_satir["title"] = secilen["title"]
+        nis_satir["kaynak"] = "Niş"
         nis_satir["genres"] = secilen["genres"]
         nis_satir["hybrid_score"] = f"Niş Öneri(5 Puan: {secilen['bes_puan_sayisi']})"
         nis_satirlar.append(nis_satir)
