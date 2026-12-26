@@ -3,11 +3,12 @@ import pandas as pd
 import numpy as np
 from collections import defaultdict
 from sklearn.preprocessing import MinMaxScaler
-from collections               import defaultdict
 from item_based_recommender_v2 import item_based_modelini_calistir_v2
 from item_based_recommender    import item_based_modelini_calistir
 from user_based_recommender    import user_based_modelini_calistir, veriyi_oku
 from user_based_recommender    import kullanici_bazli_train_test_ayir
+from user_based_recommender_v2 import user_based_modelini_calistir_v2, veriyi_oku
+from user_based_recommender_v2 import kullanici_bazli_train_test_ayir
 
 pd.set_option('display.max_columns', None)
 pd.set_option('display.width', 500)
@@ -24,7 +25,7 @@ filmler, puanlar = veriyi_oku(film_yolu, puan_yolu)
 # User Based ve Item Based modellerini Çalıştır
 # *********************************************************
 
-user_based_liste, user_based_rmse,user_based_ndcg  = user_based_modelini_calistir(rasgele_kullanici=25)
+user_based_liste, user_based_rmse,user_based_ndcg  = user_based_modelini_calistir_v2(rasgele_kullanici=25)
 
 # final scoruna göre liste gelir
 item_based_liste, item_based_rmse,item_based_ndcg = item_based_modelini_calistir_v2(hedef_kullanici=25)
