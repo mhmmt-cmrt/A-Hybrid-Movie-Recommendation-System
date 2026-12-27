@@ -1,56 +1,97 @@
-import contextlib
-import io
+#*********************************************************
+# POPÜLERLİK CEZASI (BIAS) ANALİZİ
+#
+# User-based v2 ve item-based v3 için farklı ceza katsayılarını rastgele
+# seçilen kullanıcılarda dener: tahmin = tahmin - bias * normalized_pop
+#
+# Tahminler her kullanıcı için bir kez hesaplanır, ceza değerleri sonradan
+# aynı tahminlere uygulanır. Hesap fonksiyonları model_comparison.py'den alınır.
+#*********************************************************
+
+import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
-import user_based_recommender as v1
-import user_based_recommender_v2 as v2
-# Item-based modelde bias kullanılmadı, çünkü model ceza olmadan da az popüler filmler öneriyor; 
-
+from evaluation_metrics import rmse_hesapla, ndcg_hesapla
+from model_comparison import (veriyi_oku, kullanici_bazli_train_test_ayir, veriyi_hazirla,
+                              kullanici_benzerligi_hesapla, resnick_tahmini,
+                              item_based_tahmini, en_iyiler)
 
 # Denenecek popülerlik ceza katsayıları (ara rapordaki liste)
 bias_degerleri = [0.0, 0.2, 0.4, 0.6, 0.8]
-hedef_kullanici = 25
-
-modeller = {"v1": v1.user_based_modelini_calistir, "v2": v2.user_based_modelini_calistir_v2}
+kullanici_sayisi = 1000
 
 #*********************************************************
-# 1. FİLMLERİN POPÜLERLİĞİ (TRAIN verisinde aldıkları oy sayısı)
+# 1. VERİNİN HAZIRLANMASI
 #*********************************************************
 # Modellerle aynı ayrım kullanılır (train_orani=0.70, seed=42)
-_, puanlar = v2.veriyi_oku("dataset1m/movies.dat", "dataset1m/ratings.dat")
-train_puanlar, _ = v2.kullanici_bazli_train_test_ayir(puanlar, train_orani=0.70, seed=42)
-film_oy_sayilari = train_puanlar.groupby("movieId").size()
+print("Veri hazırlanıyor...")
+_, puanlar = veriyi_oku("dataset1m/movies.dat", "dataset1m/ratings.dat")
+train_puanlar, test_puanlar = kullanici_bazli_train_test_ayir(puanlar, train_orani=0.70, seed=42)
+veri = veriyi_hazirla(train_puanlar)
+test_gruplari = test_puanlar.groupby("userId")
+
+# Yalnızca kullanıcı 25 için: secilen_kullanicilar = [25]
+secilen_kullanicilar = np.random.default_rng(0).choice(
+    puanlar["userId"].unique(), size=kullanici_sayisi, replace=False)
 
 #*********************************************************
-# 2. İKİ MODELİN HER BIAS DEĞERİYLE ÇALIŞTIRILMASI
+# 2. HER BIAS DEĞERİNİN DENENMESİ
 #*********************************************************
-sonuclar = []
+# Her (model, bias) çifti için: test tahminleri, NDCG'ler ve listelerin ortalama oyu
+modeller = ["UB v2", "IB v3"]
+kayitlar = {(m, b): {"gercek": [], "tahmin": [], "ndcg": [], "oy": []}
+            for m in modeller for b in bias_degerleri}
 
-for model_adi, model in modeller.items():
-    for b in bias_degerleri:
-        print(f">>> {model_adi}, bias = {b} çalıştırılıyor...")
+for sira, user_id in enumerate(secilen_kullanicilar, start=1):
+    if sira % 200 == 0:
+        print(f"{sira}/{len(secilen_kullanicilar)} kullanıcı tamamlandı")
 
-        # Modellerin kendi uzun çıktıları gizlenir
-        with contextlib.redirect_stdout(io.StringIO()):
-                oneri_listesi, rmse, ndcg = model(
-                rasgele_kullanici=hedef_kullanici,
-                bias=b
-        )
+    hedef = veri["kullanicilar"].get_loc(user_id)
+    if user_id not in test_gruplari.groups or \
+            (veri["matris"][hedef, veri["yeterli"]] > 0).sum() == 0:
+        continue
 
-        # Popülerlik: önerilen filmlerin ortalama oy sayısı (düşük = daha az bilinen filmler)
-        sonuclar.append({
-            "model": model_adi,
-            "bias": b,
-            "rmse": round(float(rmse), 4),
-            "ndcg@10": round(float(ndcg), 4),
-            "ort_oy_sayisi": round(oneri_listesi["movieId"].map(film_oy_sayilari).mean(), 1),
-            "oneri_sayisi": len(oneri_listesi)
-        })
+    # Cezasız tahminler
+    korelasyon, ortak_film = kullanici_benzerligi_hesapla(veri, hedef)
+    ub, _ = resnick_tahmini(veri, hedef, korelasyon, ortak_film)
+    ib = item_based_tahmini(veri, hedef)
 
-sonuc_df = pd.DataFrame(sonuclar)
+    # İki modelin de tahmin edebildiği test filmleri
+    test = test_gruplari.get_group(user_id)
+    sutun = veri["filmler"].get_indexer(test["movieId"])
+    gercek = test["rating"].to_numpy(dtype=float)[sutun >= 0]
+    sutun = sutun[sutun >= 0]
+    var = ~np.isnan(ub[sutun]) & ~np.isnan(ib[sutun])
+    gercek, test_filmleri = gercek[var], sutun[var]
+    izlenmemis = veri["matris"][hedef] == 0
+
+    for model_adi, cezasiz in [("UB v2", ub), ("IB v3", ib)]:
+        for b in bias_degerleri:
+            kayit = kayitlar[(model_adi, b)]
+            cezali = cezasiz - b * veri["populerlik"]
+            tahmin = np.clip(cezali[test_filmleri], 0.5, 5.0)
+
+            kayit["gercek"].append(gercek)
+            kayit["tahmin"].append(tahmin)
+            if len(gercek) >= 10:       # sıralama ölçütü için en az 10 film
+                kayit["ndcg"].append(ndcg_hesapla(gercek, tahmin, k=10))
+
+            # User-based v2 filmleri 0.5-5 aralığına sınırladıktan sonra sıralar
+            skor = np.clip(cezali, 0.5, 5.0) if model_adi == "UB v2" else cezali
+            oneriler = en_iyiler(skor, izlenmemis)
+            if len(oneriler) > 0:
+                kayit["oy"].append(veri["film_oylari"][oneriler].mean())
+
+sonuc_df = pd.DataFrame([{
+    "model": model_adi,
+    "bias": b,
+    "rmse": round(rmse_hesapla(np.concatenate(k["gercek"]), np.concatenate(k["tahmin"])), 4),
+    "ndcg@10": round(float(np.mean(k["ndcg"])), 4),
+    "ort_oy_sayisi": round(float(np.mean(k["oy"])), 1)
+} for (model_adi, b), k in kayitlar.items()])
 
 print("\n******************************************************")
-print(f" POPÜLERLİK CEZASI (BIAS) - V1 & V2 KARŞILAŞTIRMA (userId={hedef_kullanici})")
+print(f" POPÜLERLİK CEZASI (BIAS) ANALİZİ ({len(secilen_kullanicilar)} kullanıcı)")
 print("******************************************************")
 print(sonuc_df.to_string(index=False))
 
@@ -63,7 +104,7 @@ plt.rcParams.update({"font.size": 8, "axes.titlesize": 8, "axes.labelsize": 8,
 
 fig, axes = plt.subplots(3, 1, figsize=(3.5, 4.4), sharex=True)
 
-cizgiler = {"v1": ("#f47230", "s"), "v2": ("#257de0", "o")}
+cizgiler = {"UB v2": ("#257de0", "o"), "IB v3": ("#f47230", "^")}
 paneller = [
     ("rmse", "(a) Hata (düşük olan iyi)", "RMSE"),
     ("ndcg@10", "(b) Sıralama başarısı (yüksek olan iyi)", "NDCG@10"),
