@@ -197,12 +197,12 @@ def user_based_modelini_calistir_v2(
     puan_yolu="dataset1m/ratings.dat",
     train_orani=0.70,
     seed=42,
-    rasgele_kullanici=25,
+    hedef_kullanici=25,
     min_degerlendirme=100,
     bias=0.4,
     komsu_sayisi=40,   # film başına en fazla komşu
     min_oy=5,          # tahmin için gereken en az komşu oyu
-    oy_siniri=100       # film toplamda bundan fazla oy almış olmalı
+    oy_siniri=100      # film toplamda en az bu kadar oy almış olmalı
 ):
     print("\nUSER BASED MODEL V2 ÇALIŞIYOR...")
     filmler, puanlar = veriyi_oku(film_yolu, puan_yolu)
@@ -332,14 +332,14 @@ def user_based_modelini_calistir_v2(
     # 13. TAVSİYE YAPILACAK KULLANICININ BELİRLENMESİ
     #*********************************************************
 
-    if rasgele_kullanici not in kullanici_film_matrisi.index:
+    if hedef_kullanici not in kullanici_film_matrisi.index:
         raise ValueError("Hedef kullanıcı Train verisinde yeterli değerlendirmeye sahip değil.")
 
-    rasgele_kullanici_film_matrisi = kullanici_film_matrisi.loc[[rasgele_kullanici]]
+    hedef_kullanici_film_matrisi = kullanici_film_matrisi.loc[[hedef_kullanici]]
 
     izlenen_filmler = (
-        rasgele_kullanici_film_matrisi.columns[
-            rasgele_kullanici_film_matrisi.notna().any()].to_list())
+        hedef_kullanici_film_matrisi.columns[
+            hedef_kullanici_film_matrisi.notna().any()].to_list())
 
     #*********************************************************
     # 14. ORTAK FİLM İZLEYEN KULLANICILARIN BULUNMASI
@@ -358,7 +358,7 @@ def user_based_modelini_calistir_v2(
     #herhangi bir kullanıcının hedef kullanıcıyla değerlendirdiği maksimum ortak film sayısı
 
     max_ortak_film_sayilari = kullanici_film_sayisi[
-        kullanici_film_sayisi["userId"] != rasgele_kullanici].sort_values("film_sayisi", ascending=False)
+        kullanici_film_sayisi["userId"] != hedef_kullanici].sort_values("film_sayisi", ascending=False)
 
     print("Rasgele kullanıcıyla en fazla ortak izlenen film sayısı:",
           max(max_ortak_film_sayilari["film_sayisi"]))
@@ -369,7 +369,7 @@ def user_based_modelini_calistir_v2(
 
     # Hedef kullanıcının kendisi hariç diğer kullanıcıların ortak film sayıları
     diger_kullanici_sayilari = kullanici_film_sayisi[
-        kullanici_film_sayisi["userId"] != rasgele_kullanici].copy()
+        kullanici_film_sayisi["userId"] != hedef_kullanici].copy()
 
     # Her kullanıcının hedef kullanıcı ile Pearson korelasyonu
     # Yalnızca ikisinin de puanladığı ortak filmler üzerinden hesaplanır.
@@ -380,7 +380,7 @@ def user_based_modelini_calistir_v2(
     # Ortak filmlerin hepsine aynı puanı verenlerin korelasyonu NaN çıkar (havuzda elenir)
     with np.errstate(invalid="ignore", divide="ignore"):
         korelasyonlar = izlenen_filmler_df.loc[aday_idler].T.corrwith(
-            izlenen_filmler_df.loc[rasgele_kullanici])
+            izlenen_filmler_df.loc[hedef_kullanici])
 
     hedef_korelasyonlar = diger_kullanici_sayilari.merge(
         korelasyonlar.rename_axis("userId").reset_index(name="korelasyon"),
@@ -395,7 +395,7 @@ def user_based_modelini_calistir_v2(
     #*********************************************************
 
     benzer_kullanicilar, tahminler = komsulari_sec_ve_tahmin_et(
-        hedef_korelasyonlar, train_puanlar, rasgele_kullanici,
+        hedef_korelasyonlar, train_puanlar, hedef_kullanici,
         komsu_sayisi=komsu_sayisi, min_oy=min_oy, oy_siniri=oy_siniri)
 
     #*********************************************************
@@ -406,15 +406,15 @@ def user_based_modelini_calistir_v2(
         normalize_popularite_tablosu[["movieId", "normalized_pop"]],
         on="movieId", how="inner")
 
-    tavsiyeler["normalized_weighted_rating"] = (
+    tavsiyeler["penalized_rating"] = (
         tavsiyeler["predicted_rating"] -
         tavsiyeler["normalized_pop"] * bias
     )
 
     #Popülerlik cezası uygulandıktan sonra tahmin puanın 0.5'in altına düşebilir.
 
-    tavsiyeler["normalized_weighted_rating"] = tavsiyeler[
-        "normalized_weighted_rating"].clip(0.5, 5.0)
+    tavsiyeler["penalized_rating"] = tavsiyeler[
+        "penalized_rating"].clip(0.5, 5.0)
 
     print("\nTahmin sonuçları:")
     print("***************************************************************\n")
@@ -424,9 +424,7 @@ def user_based_modelini_calistir_v2(
     # 18. ÖNERİLECEK FİLMLER
     #*********************************************************
 
-    tavsiye_edilecek_filmler = tavsiyeler[
-        tavsiyeler["normalized_weighted_rating"] > 3.5
-    ].sort_values("normalized_weighted_rating", ascending=False)
+    tavsiye_edilecek_filmler = tavsiyeler.sort_values("penalized_rating", ascending=False)
 
     #*********************************************************
     # 19. FİLM İSİMLERİNİN ALINMASI
@@ -436,17 +434,17 @@ def user_based_modelini_calistir_v2(
         filmler[["movieId", "title", "genres"]],
         on="movieId",
         how="left"
-    )[["movieId", "title","normalized_weighted_rating", "genres"]]
+    )[["movieId", "title","penalized_rating", "genres"]]
 
     #kullanıcının zaten izlediği filmleri tavsiye listesinden çıkarıyoruz
 
     user_based_liste = user_based_liste[
         # Kullanıcının eğitim verisinde puanladığı tüm filmler listeden çıkarılır
-        ~user_based_liste["movieId"].isin(train_puanlar.loc[train_puanlar["userId"] == rasgele_kullanici, "movieId"])].head(10)
+        ~user_based_liste["movieId"].isin(train_puanlar.loc[train_puanlar["userId"] == hedef_kullanici, "movieId"])]
     
     print("\nUser-based önerilen filmler:")
     print("***************************************************************\n")
-    print(user_based_liste)
+    print(user_based_liste.head(10))
 
     #*********************************************************
     # 20. SADECE HEDEF KULLANICI İÇİN TEST MODELİNİN HAZIRLANMASI
@@ -472,10 +470,8 @@ def user_based_modelini_calistir_v2(
     normalize_popularite_tablosu_eval = normalize_populerlik(popularite_tablosu_eval)
 
     #*********************************************************
-    # 21. SADECE RASTGELE KULLANICI İÇİN TEST VERİSİNİN ALINMASI
+    # 21. SADECE HEDEF KULLANICI İÇİN TEST VERİSİNİN ALINMASI
     #*********************************************************
-
-    hedef_kullanici = rasgele_kullanici
 
     hedef_test_puanlari = test_puanlar[test_puanlar["userId"] == hedef_kullanici].copy()
 
@@ -531,7 +527,7 @@ def user_based_modelini_calistir_v2(
           hedef_korelasyonlar_eval["korelasyon"].notna().sum())
 
     #*********************************************************
-    # 24. TESTTE KOMŞULARIN SEÇİLMESİ VE PUAN TAHMİNİ (V6 yöntemi)
+    # 24. TESTTE KOMŞULARIN SEÇİLMESİ VE PUAN TAHMİNİ
     #*********************************************************
 
     benzer_kullanicilar_eval, tum_tahminler = komsulari_sec_ve_tahmin_et(
@@ -592,12 +588,10 @@ def user_based_modelini_calistir_v2(
 
     hedef_test_tahminleri["predicted_rating"] = (
         hedef_test_tahminleri["predicted_rating"] -
-        hedef_test_tahminleri["normalized_pop"] * bias
-    )
+        hedef_test_tahminleri["normalized_pop"] * bias)
 
     hedef_test_tahminleri["predicted_rating"] = np.clip(
-        hedef_test_tahminleri["predicted_rating"], 0.5, 5.0
-    )
+        hedef_test_tahminleri["predicted_rating"], 0.5, 5.0)
 
     #*********************************************************
     # 28. DOĞRULUK DEĞERLENDİRME
@@ -609,8 +603,7 @@ def user_based_modelini_calistir_v2(
 
     kullanici_ndcg = ndcg_hesapla(
         hedef_test_tahminleri["actual_rating"].to_numpy(),
-        hedef_test_tahminleri["predicted_rating"].to_numpy(),
-        k=10)
+        hedef_test_tahminleri["predicted_rating"].to_numpy(),k=10)
 
     kullanici_mae = mae_hesapla(
         hedef_test_tahminleri["actual_rating"], 
@@ -643,13 +636,13 @@ def user_based_modelini_calistir_v2(
     print(hedef_test_tahminleri[["userId", "movieId", "actual_rating", "predicted_rating"]].head(10))
     print("\nUser-based önerilen filmler:")
     print("******************************")
-    print(user_based_liste)
+    print(user_based_liste.head(10))
 
-    return user_based_liste, kullanici_rmse, kullanici_ndcg
+    return user_based_liste, kullanici_rmse, kullanici_ndcg, kullanici_mae, kullanici_ap
 
 
 #*********************************************************
 # 9. KOŞMA
 #*********************************************************
 if __name__ == "__main__":
-    user_based_liste, kullanici_rmse, kullanici_ndcg = user_based_modelini_calistir_v2()
+    user_based_liste, kullanici_rmse, kullanici_ndcg, kullanici_mae, kullanici_ap = user_based_modelini_calistir_v2()
