@@ -1,13 +1,16 @@
-
 import pandas as pd
 import numpy as np
+import io
+import contextlib
 from collections import defaultdict
 from sklearn.preprocessing import MinMaxScaler
 #from item_based_recommender    import item_based_modelini_calistir
 #from item_based_recommender_v2 import item_based_modelini_calistir_v2
 from item_based_recommender_v3 import item_based_modelini_calistir_v3
 #from user_based_recommender    import user_based_modelini_calistir, veriyi_oku,kullanici_bazli_train_test_ayir
-from user_based_recommender_v2 import user_based_modelini_calistir_v2, veriyi_oku, kullanici_bazli_train_test_ayir
+from user_based_recommender_v2 import user_based_modelini_calistir_v2, veriyi_oku
+from niche_recommender import nis_filmleri_bul
+from simulated_annealing import simulated_annealing
 
 
 pd.set_option('display.max_columns', None)
@@ -15,54 +18,61 @@ pd.set_option('display.width', 500)
 
 film_yolu="dataset1m/movies.dat"
 puan_yolu="dataset1m/ratings.dat"
+sure_yolu="dataset1m/durations.dat"
 
 filmler, puanlar = veriyi_oku(film_yolu, puan_yolu)
-
-# korelasyona göre liste gelir
-# item_based_liste, item_based_rmse = item_based_modelini_calistir(hedef_kullanici=25)
+rasgele_kullanici_id = 25
 
 # *********************************************************
 # User Based ve Item Based modellerini Çalıştır
 # *********************************************************
+print(" User-Based ve Item-Based modellerden listeler alınıyor\n")
 
-user_based_liste, user_based_rmse,user_based_ndcg  = user_based_modelini_calistir_v2(rasgele_kullanici=25)
+# Modellerin kendi uzun çıktıları gizlenir
+with contextlib.redirect_stdout(io.StringIO()):
+    user_based_liste, user_based_rmse, user_based_ndcg, user_based_mae, user_based_ap  = user_based_modelini_calistir_v2(hedef_kullanici = rasgele_kullanici_id )
+    item_based_liste, item_based_rmse,item_based_ndcg,item_based_mae, item_based_ap = item_based_modelini_calistir_v3(hedef_kullanici= rasgele_kullanici_id)
 
-#item_based_liste, item_based_rmse,item_based_ndcg = item_based_modelini_calistir_v2(hedef_kullanici=25)
-item_based_liste, item_based_rmse,item_based_ndcg = item_based_modelini_calistir_v3(hedef_kullanici=25)
 
-
+# 1. yöntem: hibrit yalnızca her modelin ilk 10 filmini kullanır
+user_based_liste_10 = user_based_liste.head(10)
+item_based_liste_10 = item_based_liste.head(10)
 
 print("**************************************")
 print(" ITEM-BASED ÖNERİLER ")
 print("************************************")
-print(item_based_liste)
+print(item_based_liste.head(10))
 print("\n************************************")
 print("ITEM-BASED RMSE: ", round(item_based_rmse, 4))
 print("ITEM-BASED NDCG: ", round(item_based_ndcg,4))
+print("ITEM-BASED MAE:",   round(item_based_mae,4))
+print("ITEM-BASED AP@10:", round(item_based_ap,4))
 print("************************************")
 
 
 print("************************************")
 print(" USER-BASED ÖNERİLER ")
 print("************************************")
-print(user_based_liste)
+print(user_based_liste.head(10))
 print("\n************************************")
-print("USER-BASED RMSE: ",round(user_based_rmse, 4))
-print("USER-BASED NDCG: ",round(user_based_ndcg, 4))
+print("USER-BASED RMSE: ", round(user_based_rmse, 4))
+print("USER-BASED NDCG: ", round(user_based_ndcg, 4))
+print("USER-BASED MAE: ",  round(user_based_mae, 4))
+print("USER-BASED AP@10: ",round(user_based_ap, 4))
 print("************************************")
 
 
 
 # *********************************************************
-# HYBRİD MODEL 
+# HYBRİD MODELLER
 # *********************************************************
 
-def hybrid_recommend(user_df, item_df, 
+def hybrid_recommender(user_df, item_df, 
                      rmse_user, rmse_item,
                      user_id_col='movieId',
-                     user_score_col='normalized_weighted_rating',
+                     user_score_col='penalized_rating',
                      item_id_col='movieId',
-                     item_score_col='predicted_rating',
+                     item_score_col='penalized_rating',
                      top_n=10):
     
     # 1. Ağırlıkları hesapla
@@ -77,7 +87,7 @@ def hybrid_recommend(user_df, item_df,
     
     scores = defaultdict(float)
     
-    # User-based skorları(ağırlıklı ortalama) normalize et (0-1 arası)
+    # User-based cezalı tahmin puanları normalize et (0-1 arası)
     user_scores = user_df[[user_id_col, user_score_col]].copy()
     user_scores[user_score_col] = MinMaxScaler().fit_transform(
         user_scores[[user_score_col]]
@@ -88,7 +98,7 @@ def hybrid_recommend(user_df, item_df,
         score = row[user_score_col]
         scores[movie] += w_u * score
     
-    # Item-based skorları(korelasyon) normalize et (0-1 arası)
+    # Item-based skorları normalize et (0-1 arası)
     item_scores = item_df[[item_id_col, item_score_col]].copy()
     item_scores[item_score_col] = MinMaxScaler().fit_transform(
         item_scores[[item_score_col]]
@@ -110,22 +120,12 @@ def hybrid_recommend(user_df, item_df,
     # Film bilgilerini ekle
     hybrid_df = hybrid_df.merge(filmler, on="movieId", how="left")
 
-    # item based versiyonuna göre kolonları kontrol ediyoruz
-    # çünkü versiyon 2 de predicted_rating, final_score sutunlarıda mevcut
-
-    item_sutunlari = ["movieId","ortalama_korelasyon", "benzedigi_film_sayisi"]
-
-    if "predicted_rating" in item_based_liste.columns:
-        item_sutunlari.append("predicted_rating")
-
-    if "final_score" in item_based_liste.columns:
-        item_sutunlari.append("final_score")
+    # Item-based listesinden hibrit tabloya eklenecek sütunlar
+    item_sutunlari = ["movieId", "ortalama_korelasyon", "benzedigi_film_sayisi", "penalized_rating"]
 
     hybrid_df = hybrid_df.merge(
-    user_based_liste[["movieId", "normalized_weighted_rating"]],
-    on="movieId",how="outer"
-    ).merge(
-    item_based_liste[item_sutunlari],on="movieId",how="outer")
+        user_based_liste[["movieId", "penalized_rating"]].rename(columns={"penalized_rating": "user_penalized_rating"}),on="movieId",how="outer"
+        ).merge(item_based_liste[item_sutunlari].rename(columns={"penalized_rating": "item_penalized_rating"}),on="movieId",how="outer")
 
     # Filmin hangi modelden geldiği: UB (user-based), IB (item-based) veya ikisi birden
     ub_var = hybrid_df["movieId"].isin(user_df["movieId"])
@@ -143,92 +143,133 @@ def hybrid_recommend(user_df, item_df,
 
     return hybrid_df.head(top_n)
 
-def nis_film_ekle(
-    hybrid_df,
-    puanlar,
-    filmler,
-    hedef_kullanici=25,
-    train_orani=0.70,
-    seed=42,
-    min_degerlendirme=100,
-    nis_sayisi=2
-):
-    train_puanlar, _ = kullanici_bazli_train_test_ayir(
-        puanlar,
-        train_orani=train_orani,
-        seed=seed
+# *********************************************************
+# ADAY HAVUZUNUN OLUŞTURULMASI (SA veya başka bir optimizasyon algoritması için)
+# *********************************************************
+
+def aday_havuzu_olustur(user_df, item_df, rmse_user, rmse_item, havuz_boyutu=100):
+    """
+    İki modelin de puan verdiği ortak filmler için hibrit puan hesaplar
+    ve en yüksek puanlı havuz_boyutu kadar filmi süreleriyle birlikte döndürür.
+    """
+    # 1. Ağırlıkları hesapla
+    w_u = 1 / rmse_user
+    w_i = 1 / rmse_item
+    total = w_u + w_i
+    w_u /= total
+    w_i /= total
+
+    # 2. Ortak filmleri bul (inner: yalnızca iki listede de olan filmler kalır)
+    ortak_filmler = user_df[["movieId", "title", "genres", "penalized_rating"]].rename(columns={"penalized_rating": "user_penalized_rating"}).merge(
+        item_df[["movieId", "penalized_rating"]].rename(columns={"penalized_rating": "item_penalized_rating"}),
+        on="movieId",
+        how="inner"
     )
 
-    film_sayilari = train_puanlar.groupby("movieId").size().reset_index(name="count")
-    az_populer_idler = film_sayilari[film_sayilari["count"] < min_degerlendirme]["movieId"]
+    # 3. Hibrit puan: iki puan da 1-5 ölçeğinde olduğu için doğrudan ağırlıklı ortalama alınır
+    ortak_filmler["hybrid_score"] = (
+        w_u * ortak_filmler["user_penalized_rating"] +
+        w_i * ortak_filmler["item_penalized_rating"]
+    )
 
-    # Hedef kullanıcının zaten izlediği ve zaten öneri listesinde olan filmler hariç
-    izlenen_idler = puanlar[puanlar["userId"] == hedef_kullanici]["movieId"].unique()
-    listede_olan_idler = hybrid_df["movieId"].unique()
+    # 4. En yüksek puanlı filmleri seç
+    aday_havuzu = ortak_filmler.sort_values("hybrid_score", ascending=False).head(havuz_boyutu)
 
-    # Az popüler olup 5 puan alan kayıtları filtrele
-    nis_adaylar = train_puanlar[
-        (train_puanlar["movieId"].isin(az_populer_idler)) &
-        (train_puanlar["rating"] == 5) &
-        (~train_puanlar["movieId"].isin(izlenen_idler)) &
-        (~train_puanlar["movieId"].isin(listede_olan_idler))
-    ]
+    # 5. Filmlerin sürelerini (dakika) ekle
+    sureler = pd.read_csv(sure_yolu, sep="::", engine="python", encoding="utf-8")
+    aday_havuzu = aday_havuzu.merge(sureler[["movieId", "runtime"]], on="movieId", how="left")
 
-    if nis_adaylar.empty:
+    return aday_havuzu
+
+# *********************************************************
+# HİBRİT MODEL V2: SIMULATED ANNEALING
+# *********************************************************
+
+def hybrid_recommender_v2(aday_havuzu, top_n=10):
+    """
+    Aday havuzundan SA ile top_n filmlik öneri listesi oluşturur.
+    """
+    sa_listesi, _ = simulated_annealing(
+        aday_havuzu,
+        film_sayisi=top_n,
+        w_puan=0.5,
+        w_tur=0.3,
+        w_sure=0.2
+    )
+
+    return sa_listesi
+
+# *********************************************************
+# NİŞ FİLMLERİN LİSTEYE EKLENMESİ
+# *********************************************************
+
+def nis_filmleri_ekle(hybrid_df, nis_filmler):
+    """
+    niche_recommender.py'den gelen niş filmleri hibrit listenin sonuna ekler.
+    """
+    if nis_filmler.empty:
         print("Uygun niş film bulunamadı.")
         return hybrid_df
 
-    # En çok 5 puan alan ilk 'nis_sayisi' kadar filmi seç
-    secilen_filmler_df = (
-        nis_adaylar.groupby("movieId")
-        .size()
-        .reset_index(name="bes_puan_sayisi")
-        .sort_values("bes_puan_sayisi", ascending=False)
-        .head(nis_sayisi)
-        .merge(filmler, on="movieId", how="left")
-    )
-
-    # 6. Hibrit tablo ile aynı sütunlara sahip yeni satırları oluştur
+    # Hibrit tablo ile aynı sütunlara sahip yeni satırlar
     nis_satirlar = []
-    for _, secilen in secilen_filmler_df.iterrows():
+    for _, film in nis_filmler.iterrows():
         nis_satir = {col: "-" for col in hybrid_df.columns}
-        nis_satir["movieId"] = secilen["movieId"]
-        nis_satir["title"] = secilen["title"]
+        nis_satir["movieId"] = film["movieId"]
+        nis_satir["title"] = film["title"]
         nis_satir["kaynak"] = "Niş"
-        nis_satir["genres"] = secilen["genres"]
-        nis_satir["hybrid_score"] = f"Niş Öneri(5 Puan: {secilen['bes_puan_sayisi']})"
+        nis_satir["genres"] = film["genres"]
+        nis_satir["hybrid_score"] = f"{film['predicted_rating']:.2f} (5 Puan: {film['bes_puan_sayisi']})"
         nis_satirlar.append(nis_satir)
 
-    yeni_liste = pd.concat([hybrid_df, pd.DataFrame(nis_satirlar)], ignore_index=True)
-    return yeni_liste
+    return pd.concat([hybrid_df, pd.DataFrame(nis_satirlar)], ignore_index=True)
 
-hybrid_list = hybrid_recommend(
-    user_df=user_based_liste,
-    item_df=item_based_liste,
+hybrid_list = hybrid_recommender(
+    user_df=user_based_liste_10,
+    item_df=item_based_liste_10,
     rmse_user=user_based_rmse,
     rmse_item=item_based_rmse,
     top_n=10
 )
 
-hybrid_list_nisli = nis_film_ekle(
-    hybrid_df=hybrid_list,
+nis_filmler = nis_filmleri_bul(
     puanlar=puanlar,
     filmler=filmler,
-    hedef_kullanici=25,
+    hedef_kullanici=rasgele_kullanici_id,
+    haric_filmler=hybrid_list["movieId"],
     train_orani=0.70,
     seed=42,
     min_degerlendirme=100,
+    min_nis_oy=20,
     nis_sayisi=2
 )
 
-
-
-print("\n************************************")
-print(" HİBRİT MODELİN ÖNERİLERİ ")
-print("************************************\n")
-print(hybrid_list.astype(object).fillna("-"))
+hybrid_list_nisli = nis_filmleri_ekle(hybrid_list, nis_filmler)
 
 print("\n************************************")
-print(" HİBRİT MODEL + 2 NİŞ FİLM ÖNERİSİ ")
+print(" HİBRİT MODEL v1 + 2 NİŞ FİLM ÖNERİSİ ")
 print("************************************\n")
 print(hybrid_list_nisli.astype(object).fillna("-"))
+
+# *********************************************************
+# HİBRİT MODEL V2
+# *********************************************************
+
+# Ortak filmlerden en yüksek hibrit puanlı 100 film
+aday_havuzu = aday_havuzu_olustur(
+    user_df=user_based_liste,
+    item_df=item_based_liste,
+    rmse_user=user_based_rmse,
+    rmse_item=item_based_rmse,
+    havuz_boyutu=100
+)
+
+hybrid_list_v2 = hybrid_recommender_v2(aday_havuzu, top_n=10)
+
+print("\n************************************")
+print(" HİBRİT MODEL V2 (SA) ÖNERİLERİ ")
+print("************************************\n")
+print(hybrid_list_v2)
+print("\nToplam puan  :", round(hybrid_list_v2["hybrid_score"].sum(), 2))
+print("Benzersiz tür:", len(set("|".join(hybrid_list_v2["genres"]).split("|"))))
+print("Toplam süre  :", hybrid_list_v2["runtime"].sum(), "dk")
