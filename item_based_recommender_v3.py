@@ -11,12 +11,13 @@
 # Son 5 yüksek puanlı film yerine kullanıcının puanladığı bütün filmlere bakılır ve
 # her aday film için bunların en benzer 40 tanesi kullanılır.
 #
-# Filmler tahmin edilen puana (predicted_rating) göre sıralanır.
+# Filmler cezalı tahmin puanına (penalized_rating) göre sıralanır.
 
 import pandas as pd
 import numpy as np
 from evaluation_metrics import rmse_hesapla,ndcg_hesapla
 from evaluation_metrics import mae_hesapla, ap_hesapla
+from user_based_recommender_v2 import normalize_populerlik
 
 pd.set_option('display.max_columns', None)
 pd.set_option('display.width', 500)
@@ -250,15 +251,16 @@ def item_based_skorlari_hesapla(item_based_adaylar, referans_filmler, film_ortal
     Aday filmlerin puanını tahmin eder ve yüksekten düşüğe sıralar.
     """
     item_based_skorlar = film_puanlarini_tahmin_et(
-        item_based_adaylar, referans_filmler, film_ortalamalari, komsu_sayisi)
+        item_based_adaylar, referans_filmler, film_ortalamalari, komsu_sayisi
+        ).rename(columns={"predicted_rating": "penalized_rating"})
 
     item_based_skorlar = item_based_skorlar.sort_values(
-        by="predicted_rating",
+        by="penalized_rating",
         ascending=False
     )
 
     # Sıralamadan sonra tahminleri MovieLens puan aralığında tut
-    item_based_skorlar["predicted_rating"] = item_based_skorlar["predicted_rating"].clip(0.5, 5.0)
+    item_based_skorlar["penalized_rating"] = item_based_skorlar["penalized_rating"].clip(0.5, 5.0)
 
     return item_based_skorlar
 
@@ -276,12 +278,12 @@ def item_based_oneri_listesi_olustur(item_based_skorlar, filmler, top_n=10):
     return item_based_liste
 """
 
-def item_based_oneri_listesi_olustur(item_based_skorlar, filmler, top_n=10):
+def item_based_oneri_listesi_olustur(item_based_skorlar, filmler):
     item_based_liste = item_based_skorlar.merge(
         filmler[["movieId", "title", "genres"]],
         on="title",
         how="left"
-    )[["movieId", "title", "predicted_rating", "ortalama_korelasyon", "benzedigi_film_sayisi", "genres"]].head(top_n)
+    )[["movieId", "title", "penalized_rating", "ortalama_korelasyon", "benzedigi_film_sayisi", "genres"]]
 
     return item_based_liste
 
@@ -363,7 +365,7 @@ def item_based_modelini_calistir_v3(
     seed=42,
     min_degerlendirme=100,
     komsu_sayisi=40,   # tahminde kullanılan en fazla benzer film
-    top_n=10
+    bias=0.4,          # popülerlik ceza katsayısı (user-based v2 ile aynı)
 ):
     print("\nITEM BASED MODEL V3 ÇALIŞIYOR...")
     filmler, puanlar = veriyi_oku(film_yolu, puan_yolu)
@@ -397,6 +399,15 @@ def item_based_modelini_calistir_v3(
 # REFERANS FİLMLERİN ALINMASI (kullanıcının puanladığı bütün filmler)
 # *********************************************************
     film_ortalamalari = kullanici_film_matrisi.mean()
+
+    # Popülerlik cezası (user-based v2 ile aynı): tahmin = tahmin - bias * normalized_pop
+    # Tahmin, filmin ortalamasından başladığı için ceza burada bir kez düşülür;
+    # böylece hem önerilere hem test tahminlerine uygulanır.
+    populerlik = normalize_populerlik(
+        filmlerin_degerlendirme_sayilari.rename(columns={"count": "popularite"})
+    ).set_index("title")["normalized_pop"]
+
+    film_ortalamalari = film_ortalamalari - bias * populerlik.reindex(film_ortalamalari.index)
 
     referans_filmler = kullanicinin_puanladigi_filmleri_getir(
         kullanici_film_matrisi, hedef_kullanici)
@@ -459,13 +470,12 @@ def item_based_modelini_calistir_v3(
 
     item_based_liste = item_based_oneri_listesi_olustur(
         item_based_skorlar,
-        filmler,
-        top_n=top_n
+        filmler
     )
 
     print("\nItem-based önerilen filmler:")
     print("********************************************")
-    print(item_based_liste)
+    print(item_based_liste.head(10))
 # *********************************************************
 # ITEM-BASED MODEL İÇİN TESTTE TAHMİN VE DEĞERLENDİRME HESABI
 # *********************************************************
@@ -516,7 +526,7 @@ def item_based_modelini_calistir_v3(
     print("Item-based AP@10:", item_based_ap)
     print("-------------------------------")
 
-    return item_based_liste, item_based_rmse, item_based_ndcg
+    return item_based_liste, item_based_rmse, item_based_ndcg, item_based_mae, item_based_ap
 
 
 # *********************************************************
@@ -524,4 +534,4 @@ def item_based_modelini_calistir_v3(
 # *********************************************************
 
 if __name__ == "__main__":
-    item_based_liste, item_based_rmse, item_based_ndcg = item_based_modelini_calistir_v3()
+    item_based_liste, item_based_rmse, item_based_ndcg, item_based_mae, item_based_ap = item_based_modelini_calistir_v3()
