@@ -2,15 +2,14 @@
 # ITEM-BASED ÖNERİ MODELİ - VERSİYON 3
 # *********************************************************
 
-# v2'den farkı: tahminde ortalama merkezli (Resnick tarzı) formül kullanılır.
+# Kullanıcının daha önce puanladığı filmlere benzeyen filmleri bulur ve
+# bu filmlere kaç puan vereceğini tahmin eder.
 #
-#   tahmin = filmin ort. + ∑(korelasyon × (kullanıcının puanı − benzer filmin ort.)) / ∑∣korelasyon∣
+# v2'de yalnızca son 5 beğenilen filme bakılıyordu. v3 kullanıcının puanladığı bütün
+# filmlere bakar ve her aday için bunların en benzer 40 tanesini kullanır.
 #
-# Kaynak: Nikolakopoulos vd., "Trust Your Neighbors", arXiv:2109.04584, 2021, Denklem 15
-#
-# Son 5 yüksek puanlı film yerine kullanıcının puanladığı bütün filmlere bakılır ve
-# her aday film için bunların en benzer 40 tanesi kullanılır.
-#
+# Tahmin formülü: Nikolakopoulos vd., "Trust Your Neighbors", arXiv:2109.04584, 2021, Denklem 15
+# tahmin = filmin ort. + ∑(korelasyon × (kullanıcının puanı − benzer filmin ort.)) / ∑∣korelasyon∣
 # Filmler cezalı tahmin puanına (penalized_rating) göre sıralanır.
 
 import pandas as pd
@@ -28,6 +27,7 @@ pd.set_option('display.width', 500)
 # *********************************************************
 
 def veriyi_oku(film_yolu, puan_yolu):
+    """Film ve puan dosyalarını okur."""
     filmler = pd.read_csv(
         film_yolu,
         sep="::",
@@ -50,6 +50,10 @@ def veriyi_oku(film_yolu, puan_yolu):
 # *********************************************************
 
 def kullanici_bazli_train_test_ayir(puanlar, train_orani=0.70, seed=42):
+    """
+    Her kullanıcının puanlarını %70 train, %30 test olarak ayırır.
+    seed user-based ile aynı, iki model aynı veriyle çalışıyor.
+    """
     rastgelelik = np.random.default_rng(seed)
 
     train_indeksleri = []
@@ -82,9 +86,11 @@ def kullanici_bazli_train_test_ayir(puanlar, train_orani=0.70, seed=42):
 
 def kullanicinin_puanladigi_filmleri_getir(kullanici_film_matrisi, hedef_kullanici):
     """
-    Kullanıcının TRAIN'de puanladığı bütün filmler (düşük puanlılar dahil).
-    ortalama_puan: filmin bütün kullanıcılardan aldığı ortalama puan
+    Kullanıcının train'de puanladığı filmleri (referans filmler) getirir.
+    ortalama_puan, filmin bütün kullanıcılardan aldığı ortalamadır.
     """
+    # Yalnızca sevdiği filmleri değil, sevmediklerini de alıyoruz. Düşük puan verdiği
+    # filmler, onlara benzeyen filmlerin tahminini aşağı çekiyor
     if hedef_kullanici not in kullanici_film_matrisi.index:
         raise ValueError(f"Kullanıcı {hedef_kullanici} için train tarafında yeterli film bulunamadı.")
 
@@ -104,6 +110,7 @@ def kullanicinin_puanladigi_filmleri_getir(kullanici_film_matrisi, hedef_kullani
 # *********************************************************
 
 def film_degerlendirme_sayilarini_hazirla(train_puanlar, filmler):
+    """Her filmin train'de kaç oy aldığını sayar."""
     filmlerin_degerlendirme_sayilari = (
         train_puanlar.groupby("movieId")
         .size()
@@ -120,19 +127,17 @@ def film_degerlendirme_sayilarini_hazirla(train_puanlar, filmler):
 
 
 def kullanici_film_matrisi_olustur(train_puanlar, filmler, min_degerlendirme=100):
-
+    """
+    En az 100 oy alan filmlerle kullanıcı-film matrisini kurar.
+    Satırlar kullanıcı, sütunlar film. Puan yoksa NaN.
+    """
     filmlerin_degerlendirme_sayilari = film_degerlendirme_sayilarini_hazirla(train_puanlar, filmler)
 
-    # 100'den az değerlendirilen filmler
-
+    # Az oy alan filmlerde korelasyon güvenilir olmadığı için çıkarıyoruz
     yetersiz_degerlendirilmis_filmler = filmlerin_degerlendirme_sayilari[
         filmlerin_degerlendirme_sayilari["count"] < min_degerlendirme]["movieId"]
     
-    # Film metadata ile train puanlarını birleştir
-
     birlesik_tablo = filmler.merge(train_puanlar, how="left", on="movieId")
-
-    # Yeterli değerlendirilen filmleri bırak
 
     yeterli_degerlendirilmis_filmler = birlesik_tablo[
         ~birlesik_tablo["movieId"].isin(yetersiz_degerlendirilmis_filmler)
@@ -158,10 +163,12 @@ def kullanici_film_matrisi_olustur(train_puanlar, filmler, min_degerlendirme=100
 # *********************************************************
 
 def referans_filmlerden_benzerlik_hesapla(kullanici_film_matrisi, referans_film_isimleri):
-    # Bütün film çiftlerinin Pearson korelasyonu
+    """Referans filmlerle diğer bütün filmler arasındaki korelasyonu hesaplar."""
+    # Sütunlar film olduğu için corr() film çiftlerinin Pearson korelasyonunu veriyor.
+    # Her çiftte yalnızca iki filmi de puanlayan kullanıcılar hesaba katılıyor
     benzerlik_matrisi = kullanici_film_matrisi.corr()
 
-    # Her satır: aday film (title), referans film ve aralarındaki korelasyon
+    # Matrisi listeye çeviriyoruz: film, referans film, korelasyon
     film_benzerlikleri_df = (
         benzerlik_matrisi[referans_film_isimleri]
         .rename_axis(index="title", columns="referans_film")
@@ -178,6 +185,7 @@ def referans_filmlerden_benzerlik_hesapla(kullanici_film_matrisi, referans_film_
 # *********************************************************
 
 def kullanicinin_izledigi_filmleri_getir(kullanici_film_matrisi, hedef_kullanici):
+    """Kullanıcının izlediği filmlerin isimlerini döndürür."""
     if hedef_kullanici not in kullanici_film_matrisi.index:
         return []
 
@@ -194,6 +202,7 @@ def kullanicinin_izledigi_filmleri_getir(kullanici_film_matrisi, hedef_kullanici
 # *********************************************************
 
 def item_based_adaylari_filtrele(film_benzerlikleri_df, referans_film_isimleri, kullanicinin_izledigi_filmler):
+    """İzlenen filmleri adaylardan çıkarır, aynı filmi tekrar önermemek için."""
     item_based_adaylar = film_benzerlikleri_df.copy()
 
     item_based_adaylar = item_based_adaylar[
@@ -208,14 +217,16 @@ def item_based_adaylari_filtrele(film_benzerlikleri_df, referans_film_isimleri, 
 
 
 # *********************************************************
-# 8. PUAN TAHMİNİ (ortalama merkezli, Denklem 15)
+# 8. PUAN TAHMİNİ
 # *********************************************************
 
 def film_puanlarini_tahmin_et(film_benzerlikleri_df, referans_filmler, film_ortalamalari, komsu_sayisi=40):
     """
-    Her film için, kullanıcının puanladığı filmler arasından en benzer komsu_sayisi
-    tanesini seçer ve puanı tahmin eder. Yalnızca pozitif korelasyonlar kullanılır.
+    Her film için en benzer 40 referans filmi seçip puanı tahmin eder (Denklem 15):
+
+      tahmin = filmin ort. + toplam(korelasyon * (puan - benzer filmin ort.)) / toplam(korelasyon)
     """
+    # Korelasyonu negatif olan filmler benzer sayılmadığı için hesaba katmıyoruz
     komsular = film_benzerlikleri_df[film_benzerlikleri_df["korelasyon"] > 0]
     komsular = komsular.sort_values("korelasyon", ascending=False, kind="stable")
     komsular = komsular.groupby("title").head(komsu_sayisi)
@@ -226,7 +237,7 @@ def film_puanlarini_tahmin_et(film_benzerlikleri_df, referans_filmler, film_orta
         how="inner"
     )
 
-    # Kullanıcı benzer filme, o filmin ortalamasından ne kadar fazla veya az puan vermiş?
+    # Kullanıcı bu filmi herkesten daha mı çok sevmiş, daha mı az? (puan - filmin ortalaması)
     komsular["agirlikli_sapma"] = komsular["korelasyon"] * (
         komsular["rating"] - komsular["ortalama_puan"])
 
@@ -237,6 +248,7 @@ def film_puanlarini_tahmin_et(film_benzerlikleri_df, referans_filmler, film_orta
         benzedigi_film_sayisi=("referans_film", "count")
     ).reset_index()
 
+    # Bu farkların ağırlıklı ortalaması tahmin edilen filmin ortalamasına ekleniyor
     tahminler["predicted_rating"] = (
         tahminler["title"].map(film_ortalamalari) +
         tahminler["agirlikli_toplam"] / tahminler["benzerlik_toplami"]
@@ -247,9 +259,8 @@ def film_puanlarini_tahmin_et(film_benzerlikleri_df, referans_filmler, film_orta
 
 def item_based_skorlari_hesapla(item_based_adaylar, referans_filmler, film_ortalamalari,
                                 komsu_sayisi=40):
-    """
-    Aday filmlerin puanını tahmin eder ve yüksekten düşüğe sıralar.
-    """
+    """Aday filmlerin puanını tahmin eder ve yüksekten düşüğe sıralar."""
+    # film_ortalamalari cezalı geldiği için çıkan puan da cezalı, sütun adını ona göre değiştirdik
     item_based_skorlar = film_puanlarini_tahmin_et(
         item_based_adaylar, referans_filmler, film_ortalamalari, komsu_sayisi
         ).rename(columns={"predicted_rating": "penalized_rating"})
@@ -259,7 +270,8 @@ def item_based_skorlari_hesapla(item_based_adaylar, referans_filmler, film_ortal
         ascending=False
     )
 
-    # Sıralamadan sonra tahminleri MovieLens puan aralığında tut
+    # Tahminler 5'i geçebiliyor. Önce sıralayıp sonra kırpıyoruz, çünkü önce kırpsaydık
+    # 5'i geçen filmlerin hepsi 5 olur ve aralarındaki sıra kaybolurdu
     item_based_skorlar["penalized_rating"] = item_based_skorlar["penalized_rating"].clip(0.5, 5.0)
 
     return item_based_skorlar
@@ -267,18 +279,9 @@ def item_based_skorlari_hesapla(item_based_adaylar, referans_filmler, film_ortal
 # *********************************************************
 # 9. FİNAL ÖNERİ LİSTESİ
 # *********************************************************
-"""
-def item_based_oneri_listesi_olustur(item_based_skorlar, filmler, top_n=10):
-    item_based_liste = item_based_skorlar.merge(
-        filmler[["movieId", "title", "genres"]],
-        on="title",
-        how="left"
-    )[["movieId","title", "ortalama_korelasyon", "benzedigi_film_sayisi", "genres"]].head(top_n)
-
-    return item_based_liste
-"""
 
 def item_based_oneri_listesi_olustur(item_based_skorlar, filmler):
+    """Skorlara movieId ve tür bilgisini ekler, sütunları düzenler."""
     item_based_liste = item_based_skorlar.merge(
         filmler[["movieId", "title", "genres"]],
         on="title",
@@ -300,6 +303,10 @@ def item_based_test_tahminleri_uret(
     film_ortalamalari,
     komsu_sayisi=40
 ):
+    """
+    Kullanıcının test'teki filmlerine tahmin üretir ve gerçek puanlarla yan yana koyar.
+    Tahmin yapılamayan filmler tabloya girmez.
+    """
     hedef_test_puanlari = test_puanlar[test_puanlar["userId"] == hedef_kullanici].copy()
 
     print("\n********************************************")
@@ -313,14 +320,14 @@ def item_based_test_tahminleri_uret(
             f"Kullanıcı {hedef_kullanici} için test verisi bulunamadı."
         )
     
-    # Test filmlerine title bilgisini ekle
+    # Benzerlik tablosunda filmler isimle tutuluyor, o yüzden title lazım
     hedef_test_puanlari = hedef_test_puanlari.merge(
         filmler[["movieId", "title"]],
         on="movieId",
         how="left"
     )
 
-    # Öneri kısmındaki tahmin fonksiyonu, bu kez yalnızca test filmleri için çalıştırılır
+    # Öneri kısmındaki fonksiyonun aynısını test filmleri için çalıştırıyoruz
     test_benzerlikleri = film_benzerlikleri_df[
         film_benzerlikleri_df["title"].isin(hedef_test_puanlari["title"])]
 
@@ -338,7 +345,7 @@ def item_based_test_tahminleri_uret(
             f"Kullanıcı {hedef_kullanici} için item-based test tahmini üretilemedi."
         )
     
-    # Tahminleri MovieLens puan aralığında tut
+    # Tahminler ölçeğin dışına çıkabiliyor, 0.5-5 arasına çekiyoruz
     item_based_test_tahminleri["predicted_rating"] = np.clip(
         item_based_test_tahminleri["predicted_rating"],
         0.5,
@@ -367,6 +374,10 @@ def item_based_modelini_calistir_v3(
     komsu_sayisi=40,   # tahminde kullanılan en fazla benzer film
     bias=0.4,          # popülerlik ceza katsayısı (user-based v2 ile aynı)
 ):
+    """
+    Modeli baştan sona çalıştırır: öneri listesini çıkarır, sonra test verisiyle ölçer.
+    Döndürdükleri: film listesi, RMSE, NDCG@10, MAE, AP@10
+    """
     print("\nITEM BASED MODEL V3 ÇALIŞIYOR...")
     filmler, puanlar = veriyi_oku(film_yolu, puan_yolu)
 
@@ -400,15 +411,17 @@ def item_based_modelini_calistir_v3(
 # *********************************************************
     film_ortalamalari = kullanici_film_matrisi.mean()
 
-    # Popülerlik cezası (user-based v2 ile aynı): tahmin = tahmin - bias * normalized_pop
-    # Tahmin, filmin ortalamasından başladığı için ceza burada bir kez düşülür;
-    # böylece hem önerilere hem test tahminlerine uygulanır.
+    # Popülerlik cezası, user-based ile aynı: ceza = 0.4 * popülerlik
+    # Formül filmin ortalamasıyla başladığı için cezayı buradan düşüyoruz. Tahminden
+    # düşmekle aynı sonucu verir, hem önerilere hem teste bir kerede uygulanmış olur
     populerlik = normalize_populerlik(
         filmlerin_degerlendirme_sayilari.rename(columns={"count": "popularite"})
     ).set_index("title")["normalized_pop"]
 
     film_ortalamalari = film_ortalamalari - bias * populerlik.reindex(film_ortalamalari.index)
 
+    # Referans filmlerin ortalamasını cezasız bırakıyoruz. Onu da düşürseydik formüldeki
+    # (puan - ortalama) farkı büyür, düştüğümüz cezanın bir kısmı geri eklenmiş olurdu
     referans_filmler = kullanicinin_puanladigi_filmleri_getir(
         kullanici_film_matrisi, hedef_kullanici)
 
