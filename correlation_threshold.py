@@ -1,9 +1,11 @@
 #*********************************************************
 # KORELASYON EŞİĞİ ANALİZİ (USER-BASED V2 VE ITEM-BASED V3)
 #
-# İki modelde de komşu olmak için korelasyonun 0'dan büyük olması yeterlidir.
-# Bu dosya, eşik yükseltilirse kapsamın, komşu sayısının ve hatanın (RMSE)
-# nasıl değiştiğini iki model için ayrı ayrı ölçer.
+# Modellerde komşu olmak için korelasyonun 0'dan büyük olması yetiyor. Burada "daha yüksek
+# bir eşik koysak daha iyi olur mu?" sorusuna bakıyoruz.
+#
+# Sonuç: eşik yükseldikçe tahmin yapılabilen film azalıyor, hatada kayda değer bir düşüş
+# olmuyor. Bu yüzden iki modelde de eşik kullanmadık.
 #*********************************************************
 
 import time
@@ -17,10 +19,10 @@ from model_comparison import veriyi_hazirla, kullanici_benzerligi_hesapla
 #*********************************************************
 # 1. AYARLAR
 #*********************************************************
-# Denenecek eşikler
+# Denenecek eşikler. 0.7'de kapsam zaten çok düştüğü için daha yukarısına çıkmadık
 esikler = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]
 
-# Rastgele seçilecek kullanıcı sayısı (azaltılırsa daha hızlı biter)
+# Diğer analizlerle aynı 1000 kullanıcı
 kullanici_sayisi = 1000
 
 # Modellerle aynı değerler
@@ -31,7 +33,7 @@ aday_sayisi = 100       # user-based: bundan az film çıkarsa ortak film sını
 
 
 def cezayi_uygula(tahmin, veri):
-    """Popülerlik cezası (iki modelde de aynı)"""
+    """Tahminden popülerlik cezasını düşer, iki modelde de aynı."""
     return np.clip(tahmin - bias * veri["populerlik"][veri["yeterli"]], 0.5, 5.0)
 
 
@@ -40,12 +42,10 @@ def cezayi_uygula(tahmin, veri):
 #*********************************************************
 def user_based_tahminleri(veri, hedef):
     """
-    Her eşik için film tahminlerini ve kullanılan komşu sayılarını döndürür.
-
-    Komşular korelasyona göre sıralı olduğundan, bir eşiği geçenler listenin
-    ilk k kişisidir. Bu yüzden ağırlıklar bir kez hesaplanır, her eşikte yalnızca
-    ilk k satır toplanır.
+    Her eşik için film tahminlerini ve kaç komşu kullanıldığını döndürür.
     """
+    # Komşular korelasyona göre sıralı olduğu için bir eşiği geçenler hep listenin başındaki
+    # k kişi oluyor. Ağırlıkları bir kere hesaplayıp her eşikte ilk k satırı topluyoruz
     filmler = veri["yeterli"]
     izlenmemis = veri["matris"][hedef, filmler] == 0
     korelasyon, ortak_film = kullanici_benzerligi_hesapla(veri, hedef)
@@ -55,7 +55,7 @@ def user_based_tahminleri(veri, hedef):
         havuz = np.where((korelasyon > 0) & (ortak_film > en_az_ortak_film))[0]
         havuz = havuz[np.argsort(-korelasyon[havuz], kind="stable")]
 
-        # Her filmde, filmi puanlayanların en benzer ilk 40'ı
+        # Her filmi puanlayanlar arasından en benzer 40 kişi
         puanlar = veri["matris"][np.ix_(havuz, filmler)].astype(float)
         secili = puanlar > 0
         secili &= np.cumsum(secili, axis=0) <= komsu_sayisi
@@ -71,8 +71,10 @@ def user_based_tahminleri(veri, hedef):
             with np.errstate(invalid="ignore", divide="ignore"):
                 tahmin = veri["kullanici_ort"][hedef] + (
                     agirlikli_sapma[:k].sum(axis=0) / agirlik[:k].sum(axis=0))
+            # 5'ten az komşu kalan filme tahmin veremiyoruz, eşik yükselince kapsam bu yüzden düşüyor
             tahmin[komsular < min_oy] = np.nan
 
+            # 100 aday film çıkmadıysa bu eşiği ortak film şartı 5 iken tekrar deniyoruz
             yeterli_aday = (~np.isnan(tahmin) & izlenmemis).sum() >= aday_sayisi
             if yeterli_aday or en_az_ortak_film == 5:
                 sonuclar[esik] = (cezayi_uygula(tahmin, veri), komsular)
@@ -87,14 +89,14 @@ def user_based_tahminleri(veri, hedef):
 # 3. ITEM-BASED V3: HER EŞİK İÇİN TAHMİN
 #*********************************************************
 def item_based_tahminleri(veri, hedef):
-    """Her eşik için film tahminlerini ve kullanılan benzer film sayılarını döndürür."""
+    """Her eşik için film tahminlerini ve kaç benzer film kullanıldığını döndürür."""
     filmler = veri["yeterli"]
     puanlar = veri["matris"][hedef, filmler]
     izlenen = puanlar > 0
     film_ort = veri["film_ort"][filmler]
     sapma = puanlar[izlenen] - film_ort[izlenen]
 
-    # Her film için, kullanıcının puanladığı pozitif korelasyonlu en benzer 40 film
+    # Kullanıcının puanladığı filmlerden, korelasyonu pozitif olan en benzer 40 tanesi
     benzerlik = np.maximum(veri["film_benzerligi"][:, izlenen], 0)
     if izlenen.sum() > komsu_sayisi:
         sinir = -np.partition(-benzerlik, komsu_sayisi - 1, axis=1)[:, [komsu_sayisi - 1]]
@@ -102,6 +104,7 @@ def item_based_tahminleri(veri, hedef):
 
     sonuclar = {}
     for esik in esikler:
+        # Eşiğin altında kalan benzerlikleri 0 yapınca hesaba katılmıyorlar
         agirlik = np.where(benzerlik >= esik, benzerlik, 0)
         with np.errstate(invalid="ignore", divide="ignore"):
             tahmin = film_ort + agirlik @ sapma / agirlik.sum(axis=1)
@@ -115,12 +118,11 @@ def item_based_tahminleri(veri, hedef):
 #*********************************************************
 def esik_tablosu_olustur(gercek, tahminler, komsular):
     """
-    Her eşik için kapsam, film başına ortalama komşu ve RMSE hesaplar.
-
-    Eşik yükseldikçe tahmin yapılabilen filmler azalır. RMSE'lerin adil
-    karşılaştırılması için "rmse_esik_0" sütunu, o satırdaki eşiğin tahmin
-    edebildiği AYNI filmlerde eşik 0'ın yaptığı hatayı gösterir.
+    Her eşik için kapsamı, film başına ortalama komşu sayısını ve RMSE'yi hesaplar.
+    Kapsam, test filmlerinin yüzde kaçına tahmin yapılabildiğidir.
     """
+    # Eşik yükselince geriye farklı ve daha az film kalıyor, RMSE'leri doğrudan kıyaslamak
+    # doğru olmaz. rmse_esik_0 sütunu, aynı filmlerde eşik koymasaydık çıkacak hatayı veriyor
     gercek = np.concatenate(gercek)
     temel = np.concatenate(tahminler[esikler[0]])
 
@@ -143,7 +145,7 @@ def esik_tablosu_olustur(gercek, tahminler, komsular):
 
 
 def modelleri_degerlendir(veri, test_puanlar, secilen_kullanicilar):
-    """İki modelin eşik tablosunu aynı kullanıcılar üzerinde hesaplar."""
+    """İki modeli aynı kullanıcılarda deneyip eşik tablolarını çıkarır."""
     modeller = {"User-based V2": user_based_tahminleri, "Item-based V3": item_based_tahminleri}
     test_gruplari = test_puanlar.groupby("userId")
     film_sirasi = veri["filmler"][veri["yeterli"]]
@@ -176,19 +178,18 @@ def modelleri_degerlendir(veri, test_puanlar, secilen_kullanicilar):
 # 5. GRAFİĞİN ÇİZİLMESİ
 #*********************************************************
 def esik_grafigi_ciz(tablolar, dosya_adi="korelasyon_esigi.png"):
-    """
-    Şekil, IEEE formatındaki tek sütunun genişliğinde (3.5 inç) çizilir.
-    Rapora %100 boyutta eklenmelidir; küçültülmezse yazılar 8 punto kalır.
-    """
+    """İki modelin hata ve kapsam grafiklerini çizer."""
+    # IEEE şablonuna göre: tek sütun genişliği 3.5 inç, Times New Roman, 8 punto
     mavi, turuncu, yesil, mor = "#257de0", "#f47230", "#1b8a5a", "#7b3fb5"
 
     hatalar = pd.concat(tablolar.values())[["rmse", "rmse_esik_0"]]
 
-    with plt.rc_context({"font.size": 8, "axes.titlesize": 8, "axes.labelsize": 8,
+    with plt.rc_context({"font.family": "serif", "font.serif": ["Times New Roman", "Liberation Serif", "DejaVu Serif"],
+                         "font.size": 8, "axes.titlesize": 8, "axes.labelsize": 8,
                          "xtick.labelsize": 8, "ytick.labelsize": 8, "legend.fontsize": 8}):
         fig, eksenler = plt.subplots(3, 1, figsize=(3.5, 4.8), sharex=True)
 
-        # (a) ve (b) Hata: eşikli model ile eşik 0, aynı filmler üzerinde
+        # (a) ve (b): eşikli modelin hatası ile aynı filmlerde eşik 0'ın hatası
         for ax, harf, (model, tablo) in zip(eksenler, "ab", tablolar.items()):
             ax.plot(tablo["esik"], tablo["rmse"], marker="o", markersize=4,
                     linewidth=1.5, color=mavi, label="Bu eşik kullanılırsa")
@@ -232,7 +233,7 @@ if __name__ == "__main__":
         puanlar, train_orani=0.70, seed=42)
     veri = veriyi_hazirla(train_puanlar)
 
-    # Tek bir kullanıcı için: secilen_kullanicilar = [25]
+    # Tohum sabit, her çalıştırmada aynı kullanıcılar seçiliyor
     secilen_kullanicilar = np.random.default_rng(0).choice(
         puanlar["userId"].unique(), size=kullanici_sayisi, replace=False)
 
