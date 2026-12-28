@@ -1,5 +1,8 @@
 #*********************************************************
-# USER-BASED MODEL
+# USER-BASED MODEL V2
+#
+# Hedef kullanıcıya benzeyen kişileri bulur, onların puanlarına bakarak
+# hedefin izlemediği filmlere kaç puan vereceğini tahmin eder.
 #*********************************************************
 
 import pandas as pd
@@ -15,6 +18,7 @@ pd.set_option('display.width', 500)
 # 1. VERİ OKUMA
 #*********************************************************
 def veriyi_oku(film_yolu, puan_yolu):
+    """Film ve puan dosyalarını okur."""
     filmler = pd.read_csv(
         film_yolu,
         sep="::",
@@ -36,6 +40,10 @@ def veriyi_oku(film_yolu, puan_yolu):
 # 2. TRAIN-TEST AYIRMA
 #*********************************************************
 def kullanici_bazli_train_test_ayir(puanlar, train_orani=0.70, seed=42):
+    """
+    Her kullanıcının puanlarını kendi içinde karıştırıp %70 train, %30 test olarak ayırır.
+    Böylece her kullanıcı iki tarafta da bulunur. seed sabit, ayrım hep aynı çıkar.
+    """
     rastgelelik = np.random.default_rng(seed)
 
     train_indeksleri = []
@@ -47,6 +55,7 @@ def kullanici_bazli_train_test_ayir(puanlar, train_orani=0.70, seed=42):
 
         toplam = len(indeksler)
 
+        # Tek puanı olan kullanıcı ikiye bölünemez, train'de kalır
         if toplam < 2:
             train_indeksleri.extend(indeksler)
             continue
@@ -66,6 +75,7 @@ def kullanici_bazli_train_test_ayir(puanlar, train_orani=0.70, seed=42):
 # 3. VERİ ÖZETİ
 #*********************************************************
 def veri_ozeti_yazdir(df, baslik=None):
+    """Kayıt, kullanıcı ve film sayılarını yazdırır."""
     if baslik:
         print(f"\n{baslik}")
     print("----------------------------")
@@ -78,6 +88,9 @@ def veri_ozeti_yazdir(df, baslik=None):
 # 4. POPÜLERLİK NORMALİZASYONU
 #*********************************************************
 def normalize_populerlik(popularite_tablosu):
+    """
+    Filmlerin oy sayısını min-max ile 0-1 arasına getirir.
+    """
     popularite_tablosu = popularite_tablosu.copy()
 
     min_deger = popularite_tablosu["popularite"].min()
@@ -98,14 +111,11 @@ def normalize_populerlik(popularite_tablosu):
 #*********************************************************
 def komsu_havuzu_olustur(korelasyonlar_df, en_az_ortak_film):
     """
-    Hedef kullanıcıya benzeyen kullanıcıların havuzunu oluşturur.
-    korelasyonlar_df : userId, korelasyon, film_sayisi (hedefle ortak film sayısı)
-    en_az_ortak_film : havuza girmek için bundan FAZLA ortak film gerekir
-
-    Sabit bir korelasyon eşiği yoktur, korelasyonun 0'dan büyük olması yeterlidir.
-    En benzerleri seçme işi her film için ayrı yapılır (film_puanlarini_tahmin_et).
-    Korelasyonu hesaplanamayan (NaN) kullanıcılar da burada elenir.
+    Komşu olabilecek kullanıcıları seçer ve benzerliğe göre sıralar.
+    Ortak film sayısı en_az_ortak_film'den fazla, korelasyonu 0'dan büyük olmalı.
     """
+    #bir korelasyon eşiği koyulmadı, genel olarak > 0 kullanıldı.
+    # bu karar correlation eşiği dosyasına göre belirlendi.
     havuz = korelasyonlar_df[
         (korelasyonlar_df["film_sayisi"] > en_az_ortak_film) &
         (korelasyonlar_df["korelasyon"] > 0)
@@ -117,27 +127,24 @@ def komsu_havuzu_olustur(korelasyonlar_df, en_az_ortak_film):
 
 
 #*********************************************************
-# 6. KOMŞU SEÇİMİ VE PUAN TAHMİNİ (V6 yöntemi)
+# 6. KOMŞU SEÇİMİ VE PUAN TAHMİNİ
 #*********************************************************
 def film_puanlarini_tahmin_et(havuz, train_puanlar, kullanici_ortalamalari,
                               hedef_kullanici, komsu_sayisi, min_oy, oy_siniri):
     """
-    Her film için, o filmi puanlayanlar arasından hedefe en çok benzeyen
-    komsu_sayisi kişiyi seçer ve puanı tahmin eder (Resnick vd., 1994):
+    Her film için en benzer 40 komşuyu seçip puanı tahmin eder (Resnick vd., 1994):
 
-      tahmin = hedefin ort. + toplam(korelasyon x (puan - kişinin ort.)) / toplam(korelasyon)
-
-    En az min_oy komşu oyu ve TRAIN'de toplam oy_siniri'ndan fazla oy almamış
-    filmler için tahmin üretilmez.
+      tahmin = hedefin ort. + toplam(korelasyon * (puan - komşunun ort.)) / toplam(korelasyon)
     """
     komsu_puanlari = havuz[["userId", "korelasyon"]].merge(
         train_puanlar[["userId", "movieId", "rating"]], on="userId", how="inner")
 
-    # Tablo korelasyona göre sıralı olduğundan ilk komsu_sayisi satır en benzer kişilerdir
+    # Korelasyona göre sıraladığımız için her filmin ilk 40 satırı en benzer 40 kişi oluyor
     komsu_puanlari = komsu_puanlari.sort_values("korelasyon", ascending=False, kind="stable")
     komsu_puanlari = komsu_puanlari.groupby("movieId").head(komsu_sayisi).copy()
 
-    # Kişinin filme verdiği puan, kendi ortalamasının ne kadar üstünde veya altında?
+    # Kimi herkese yüksek, kimi düşük puan veriyor. Bu yüzden puanın kendisine değil,
+    # kişinin kendi ortalamasından ne kadar saptığına bakıyoruz
     komsu_puanlari["agirlikli_sapma"] = komsu_puanlari["korelasyon"] * (
         komsu_puanlari["rating"] - komsu_puanlari["userId"].map(kullanici_ortalamalari))
 
@@ -147,11 +154,14 @@ def film_puanlarini_tahmin_et(havuz, train_puanlar, kullanici_ortalamalari,
         oy_sayisi=("rating", "size")
     ).reset_index()
 
+    # Sapmaların ağırlıklı ortalamasını hedefin kendi ortalamasına ekliyoruz.
+    # Korelasyonların hepsi pozitif olduğu için paydada mutlak değer almaya gerek yok
     tahminler["predicted_rating"] = (
         kullanici_ortalamalari[hedef_kullanici] +
         tahminler["weighted_sum"] / tahminler["similarity_sum"]
     )
 
+    # 5'ten az komşunun puanladığı veya toplamda 100'den az oy alan filme tahmin vermiyoruz
     toplam_oylar = tahminler["movieId"].map(train_puanlar.groupby("movieId").size())
 
     return tahminler[
@@ -162,8 +172,8 @@ def film_puanlarini_tahmin_et(havuz, train_puanlar, kullanici_ortalamalari,
 def komsulari_sec_ve_tahmin_et(korelasyonlar_df, train_puanlar, hedef_kullanici,
                                komsu_sayisi=40, min_oy=5, oy_siniri=50, aday_sayisi=100):
     """
-    Önce 10'dan fazla ortak filmi olan kullanıcılarla denenir. Hedefin izlemediği
-    en az aday_sayisi film için tahmin çıkmazsa ortak film sınırı 5'e indirilir.
+    Önce 10'dan fazla ortak filmi olan komşularla dener. İzlenmemiş en az 100 filme
+    tahmin çıkmazsa ortak film şartını 5'e indirip tekrar dener.
     """
     kullanici_ortalamalari = train_puanlar.groupby("userId")["rating"].mean()
     izlenen_idler = train_puanlar.loc[train_puanlar["userId"] == hedef_kullanici, "movieId"]
@@ -199,11 +209,15 @@ def user_based_modelini_calistir_v2(
     seed=42,
     hedef_kullanici=25,
     min_degerlendirme=100,
-    bias=0.4,
+    bias=0.4,          # popülerlik cezasının katsayısı
     komsu_sayisi=40,   # film başına en fazla komşu
     min_oy=5,          # tahmin için gereken en az komşu oyu
     oy_siniri=100      # film toplamda en az bu kadar oy almış olmalı
 ):
+    """
+    Modeli baştan sona çalıştırır: öneri listesini çıkarır, sonra test verisiyle ölçer.
+    Döndürdükleri: film listesi, RMSE, NDCG@10, MAE, AP@10
+    """
     print("\nUSER BASED MODEL V2 ÇALIŞIYOR...")
     filmler, puanlar = veriyi_oku(film_yolu, puan_yolu)
     train_puanlar, test_puanlar = kullanici_bazli_train_test_ayir(
@@ -232,7 +246,7 @@ def user_based_modelini_calistir_v2(
     print("Maksimum oy değeri:", egitim["rating"].max())
     print("Minimum oy değeri:", egitim["rating"].min())
 
-    # Filmler ile yalnızca TRAIN puanlarını birleştirme
+    # Test puanları modele sızmasın diye yalnızca train ile birleştiriyoruz
     birlesik_tablo = filmler.merge(train_puanlar, how="left", on="movieId")
     birlesik_tablo.info()
 
@@ -250,12 +264,10 @@ def user_based_modelini_calistir_v2(
     print("-----------------------------------")
     print(filmlerin_degerlendirme_sayilari.sort_values("count", ascending=False).head(10))
 
-    # 100'den az değerlendirme alan filmler
-
+    # Az oy alan filmlerde korelasyon birkaç kişiye dayanıyor, bu yüzden 100 sınırı koyduk
     yetersiz_degerlendirilmis_filmler = filmlerin_degerlendirme_sayilari[
         filmlerin_degerlendirme_sayilari["count"] < min_degerlendirme]["movieId"]
 
-    # En az 100 değerlendirme alan filmler
     yeterli_degerlendirilmis_filmler = birlesik_tablo[
         ~birlesik_tablo["movieId"].isin(yetersiz_degerlendirilmis_filmler)]
 
@@ -269,14 +281,10 @@ def user_based_modelini_calistir_v2(
     # 10. KULLANICI-FİLM MATRİSİ
     #*********************************************************
 
+    # Satırlar kullanıcı, sütunlar film. Puan yoksa NaN
     kullanici_film_matrisi = yeterli_degerlendirilmis_filmler.pivot_table(
         index="userId", columns="title", values="rating"
     )
-
-    #print("\nKullanıcı-film matrisi:")
-    #print(kullanici_film_matrisi.sample())
-    #print(kullanici_film_matrisi.columns[kullanici_film_matrisi.notna().any()])
-    #print(kullanici_film_matrisi.shape)
 
     #*********************************************************
     # 11. AZ POPÜLER FİLMLERİN İNCELENMESİ
@@ -337,6 +345,7 @@ def user_based_modelini_calistir_v2(
 
     hedef_kullanici_film_matrisi = kullanici_film_matrisi.loc[[hedef_kullanici]]
 
+    # Hedef kullanıcının puanladığı filmler
     izlenen_filmler = (
         hedef_kullanici_film_matrisi.columns[
             hedef_kullanici_film_matrisi.notna().any()].to_list())
@@ -345,17 +354,15 @@ def user_based_modelini_calistir_v2(
     # 14. ORTAK FİLM İZLEYEN KULLANICILARIN BULUNMASI
     #*********************************************************
 
+    # Matriste yalnızca hedefin izlediği filmleri bırakınca, her satırdaki dolu hücre
+    # sayısı o kişinin hedefle ortak film sayısı oluyor
     izlenen_filmler_df = kullanici_film_matrisi[izlenen_filmler]
-
-    # sutunlarda ki benzersiz film sayisi = rasgele kullanıcının izlediği film sayisi
 
     kullanici_film_sayisi = izlenen_filmler_df.T.notnull().sum().reset_index()
     kullanici_film_sayisi.columns = ["userId", "film_sayisi"]
 
     print("\nOrtak film sayıları:")
     print("Rasgele kullanıcının izlediği film sayısı:", len(izlenen_filmler))
-
-    #herhangi bir kullanıcının hedef kullanıcıyla değerlendirdiği maksimum ortak film sayısı
 
     max_ortak_film_sayilari = kullanici_film_sayisi[
         kullanici_film_sayisi["userId"] != hedef_kullanici].sort_values("film_sayisi", ascending=False)
@@ -367,17 +374,16 @@ def user_based_modelini_calistir_v2(
     # 15. KORELASYON HESABI
     #*********************************************************
 
-    # Hedef kullanıcının kendisi hariç diğer kullanıcıların ortak film sayıları
+    # Hedefin kendisini çıkarıyoruz, yoksa kendisiyle korelasyonu 1 çıkar
     diger_kullanici_sayilari = kullanici_film_sayisi[
         kullanici_film_sayisi["userId"] != hedef_kullanici].copy()
 
-    # Her kullanıcının hedef kullanıcı ile Pearson korelasyonu
-    # Yalnızca ikisinin de puanladığı ortak filmler üzerinden hesaplanır.
-    # 5 veya daha az ortak filmi olanlar havuza hiç giremeyeceği için hesaplanmaz.
+    # 5 veya daha az ortak filmi olanlar zaten komşu olamıyor, boşuna hesaplamıyoruz
     aday_idler = diger_kullanici_sayilari.loc[
         diger_kullanici_sayilari["film_sayisi"] > 5, "userId"]
 
-    # Ortak filmlerin hepsine aynı puanı verenlerin korelasyonu NaN çıkar (havuzda elenir)
+    # Pearson korelasyonu, yalnızca ikisinin de puanladığı filmler üzerinden.
+    # Ortak filmlerin hepsine aynı puanı veren kişide NaN çıkar, o da komşu olamaz
     with np.errstate(invalid="ignore", divide="ignore"):
         korelasyonlar = izlenen_filmler_df.loc[aday_idler].T.corrwith(
             izlenen_filmler_df.loc[hedef_kullanici])
@@ -391,7 +397,7 @@ def user_based_modelini_calistir_v2(
     print(hedef_korelasyonlar.sort_values("korelasyon", ascending=False).head(10))
 
     #*********************************************************
-    # 16. KOMŞULARIN SEÇİLMESİ VE PUAN TAHMİNİ (V6 yöntemi)
+    # 16. KOMŞULARIN SEÇİLMESİ VE PUAN TAHMİNİ
     #*********************************************************
 
     benzer_kullanicilar, tahminler = komsulari_sec_ve_tahmin_et(
@@ -406,13 +412,14 @@ def user_based_modelini_calistir_v2(
         normalize_popularite_tablosu[["movieId", "normalized_pop"]],
         on="movieId", how="inner")
 
+    # ceza = 0.4 * popülerlik. En popüler film 0.4 puan kaybeder, az bilinen film neredeyse hiç.
+    # bias.py'de farklı değerleri denedik: 0.4'te RMSE çok az artıyor, filmlerin ortalama oyu epey düşüyor
     tavsiyeler["penalized_rating"] = (
         tavsiyeler["predicted_rating"] -
         tavsiyeler["normalized_pop"] * bias
     )
 
-    #Popülerlik cezası uygulandıktan sonra tahmin puanın 0.5'in altına düşebilir.
-
+    # Ceza ve sapma yüzünden puan ölçeğin dışına çıkabiliyor, 0.5-5 arasına çekiyoruz
     tavsiyeler["penalized_rating"] = tavsiyeler[
         "penalized_rating"].clip(0.5, 5.0)
 
@@ -436,10 +443,8 @@ def user_based_modelini_calistir_v2(
         how="left"
     )[["movieId", "title","penalized_rating", "genres"]]
 
-    #kullanıcının zaten izlediği filmleri tavsiye listesinden çıkarıyoruz
-
+    # Kullanıcının train'de puanladığı filmleri tekrar önermiyoruz
     user_based_liste = user_based_liste[
-        # Kullanıcının eğitim verisinde puanladığı tüm filmler listeden çıkarılır
         ~user_based_liste["movieId"].isin(train_puanlar.loc[train_puanlar["userId"] == hedef_kullanici, "movieId"])]
     
     print("\nUser-based önerilen filmler:")
@@ -450,21 +455,18 @@ def user_based_modelini_calistir_v2(
     # 20. SADECE HEDEF KULLANICI İÇİN TEST MODELİNİN HAZIRLANMASI
     #*********************************************************
 
-    # Sadece TRAIN verisinden kullanıcı-film matrisi oluşturuyoruz.
+    # Buradan sonrası hatayı ölçmek için. Tahminler yine yalnızca train verisiyle yapılıyor
     train_kullanici_film_matrisi = train_puanlar.pivot_table(
         index="userId",
         columns="movieId",
         values="rating"
     )
 
-    # Eğitim tarafındaki mantığa benzer şekilde
-    # en az 100 değerlendirme alan filmleri tutuyoruz.
+    # Öneri kısmındaki 100 oy sınırı burada da geçerli
     train_film_sayilari = train_puanlar.groupby("movieId").size()
     yeterli_degerlendirilmis_film_idleri = train_film_sayilari[
         train_film_sayilari >= min_degerlendirme].index
     train_kullanici_film_matrisi = train_kullanici_film_matrisi[yeterli_degerlendirilmis_film_idleri]
-
-    # Popülerlik değerlerini yalnızca TRAIN verisinden hesaplıyoruz.
 
     popularite_tablosu_eval = train_puanlar.groupby("movieId").size().reset_index(name="popularite")
     normalize_popularite_tablosu_eval = normalize_populerlik(popularite_tablosu_eval)
@@ -507,10 +509,9 @@ def user_based_modelini_calistir_v2(
     # 23. TESTTE KORELASYON HESABI
     #*********************************************************
 
-    # Korelasyon, hedef kullanıcının train'de puanladığı filmler üzerinde hesaplanır.
+    # Yukarıdaki korelasyon hesabının aynısı
     ortak_film_df = train_kullanici_film_matrisi[train_hedefin_puanladigi_filmler]
 
-    # Hedef kullanıcı hariç diğer kullanıcıların ortak film sayıları
     diger_kullanici_sayilari = ortak_film_df.notna().sum(axis=1).drop(index=hedef_kullanici)
     diger_kullanici_sayilari = diger_kullanici_sayilari[diger_kullanici_sayilari > 5]
 
@@ -538,6 +539,7 @@ def user_based_modelini_calistir_v2(
     # 25. HEDEF KULLANICININ TEST FİLMLERİNİN TAHMİNLERİ
     #*********************************************************
 
+    # Bütün filmlere tahmin çıktı, bize yalnızca kullanıcının test'teki filmleri lazım
     hedef_test_filmleri = hedef_test_puanlari["movieId"].unique()
 
     film_tahminleri = tum_tahminler[
@@ -547,8 +549,6 @@ def user_based_modelini_calistir_v2(
         raise ValueError(
             f"Kullanıcı {hedef_kullanici} için test filmlerine yönelik komşu puanı bulunamadı."
         )
-
-    # TRAIN'den gelen popülerlik bilgisi ekleniyor
 
     film_tahminleri = film_tahminleri.merge(
         normalize_popularite_tablosu_eval[["movieId", "normalized_pop"]],
@@ -567,6 +567,7 @@ def user_based_modelini_calistir_v2(
     # 26. GERÇEK TEST PUANLARI İLE EŞLEŞTİRME
     #*********************************************************
 
+    # Tahmini olmayan test filmleri inner merge ile düşüyor, hata kalanlarla hesaplanıyor
     gercek_puanlar = hedef_test_puanlari[["userId", "movieId", "rating"]].rename(
         columns={"rating": "actual_rating"}
     )
@@ -583,9 +584,10 @@ def user_based_modelini_calistir_v2(
         )
 
     #*********************************************************
-    # 27. BIAS UYGULAMASI
+    # 27. TESTTE POPÜLERLİK CEZASI
     #*********************************************************
 
+    # Öneri listesindeki cezanın aynısı, yoksa önerdiğimizden farklı bir modeli ölçmüş oluruz
     hedef_test_tahminleri["predicted_rating"] = (
         hedef_test_tahminleri["predicted_rating"] -
         hedef_test_tahminleri["normalized_pop"] * bias)
@@ -642,7 +644,7 @@ def user_based_modelini_calistir_v2(
 
 
 #*********************************************************
-# 9. KOŞMA
+# 30. KOŞMA
 #*********************************************************
 if __name__ == "__main__":
     user_based_liste, kullanici_rmse, kullanici_ndcg, kullanici_mae, kullanici_ap = user_based_modelini_calistir_v2()
