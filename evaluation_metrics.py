@@ -1,11 +1,16 @@
+# *********************************************************
+# DEĞERLENDİRME ÖLÇÜTLERİ
+#
+# RMSE ve MAE tahmin edilen puanın ne kadar saptığını ölçer.
+# NDCG ve AP ise filmlerin doğru sırada olup olmadığına bakar.
+# *********************************************************
+
 import numpy as np
 
 def ndcg_hesapla(gercek_puanlar, tahmin_puanlari, k=10):
     """
-    Verilen gerçek ve tahmin puanlarına göre NDCG@K skorunu hesaplar.
-    gercek_puanlar: test verisindeki gerçek puanlar (actual_rating)
-    tahmin_puanlari: modelin ürettiği tahmin/skor değerleri
-    k: değerlendirilecek ilk K film (varsayılan 10)
+    NDCG@K: modelin ilk K filmi doğru sıraya koyup koymadığını ölçer.
+    Kullanıcının çok sevdiği filmler ne kadar üstteyse değer 1'e o kadar yakındır.
     """
     gercek_puanlar = np.asarray(gercek_puanlar, dtype=float)
     tahmin_puanlari = np.asarray(tahmin_puanlari, dtype=float)
@@ -17,15 +22,17 @@ def ndcg_hesapla(gercek_puanlar, tahmin_puanlari, k=10):
     tahmin_sirasi = np.argsort(tahmin_puanlari)[::-1][:k]
     sirali_gercekler = gercek_puanlar[tahmin_sirasi]
 
-    #  DCG@k
+    # DCG: 2^puan - 1 yüksek puanlı filmi öne çıkarıyor (5 puan 31, 4 puan 15 ediyor).
+    # log2'ye bölünce alt sıradaki filmin katkısı azalıyor
     indirimler = np.log2(np.arange(2, len(sirali_gercekler) + 2))
     dcg = np.sum((2 ** sirali_gercekler - 1) / indirimler)
 
-    # IDCG@k
+    # IDCG: filmler gerçek puana göre kusursuz sıralansaydı çıkacak değer
     ideal_gercekler = np.sort(gercek_puanlar)[::-1][:k]
     ideal_indirimler = np.log2(np.arange(2, len(ideal_gercekler) + 2))
     idcg = np.sum((2 ** ideal_gercekler - 1) / ideal_indirimler)
 
+    # DCG'yi en iyi duruma bölünce sonuç 0-1 arasında oluyor
     if idcg == 0:
         return 0.0
 
@@ -36,15 +43,8 @@ import numpy as np
 
 def rmse_hesapla(gercek_degerler, tahmin_degerleri):
     """
-    Gerçek puanlar ile tahmin edilen puanlar arasındaki
-    Kök Ortalama Kare Hata (RMSE) değerini hesaplar.
-
-    Parametreler:
-    gercek_degerler  : test verisindeki gerçek puanlar (actual_rating)
-    tahmin_degerleri : modelin ürettiği tahmin puanları (predicted_rating)
-
-    Dönüş:
-    float : RMSE değeri (0'a ne kadar yakınsa tahmin o kadar iyidir)
+    RMSE: hataların karesini alıp ortalar, sonra karekökünü alır. 0'a yakın olması iyidir.
+    Kare aldığı için büyük hataları MAE'den daha çok cezalandırır.
     """
     gercek_degerler = np.asarray(gercek_degerler, dtype=float)
     tahmin_degerleri = np.asarray(tahmin_degerleri, dtype=float)
@@ -59,8 +59,8 @@ def rmse_hesapla(gercek_degerler, tahmin_degerleri):
 
 def mae_hesapla(gercek_degerler, tahmin_degerleri):
     """
-    Ortalama Mutlak Hata (MAE): tahminlerin gerçek puandan ortalama ne kadar
-    saptığını gösterir. 0'a ne kadar yakınsa o kadar iyidir.
+    MAE: tahminin gerçek puandan ortalama kaç puan saptığını gösterir.
+    Örneğin 0.70 çıkarsa tahminler ortalama 0.70 puan yanılıyor demektir.
     """
     gercek_degerler = np.asarray(gercek_degerler, dtype=float)
     tahmin_degerleri = np.asarray(tahmin_degerleri, dtype=float)
@@ -73,10 +73,10 @@ def mae_hesapla(gercek_degerler, tahmin_degerleri):
 
 def ap_hesapla(gercek_puanlar, tahmin_puanlari, k=10, begeni_siniri=4):
     """
-    Bir kullanıcı için AP@K. Birden çok kullanıcının ortalaması MAP@K olur.
-    Gerçek puanı begeni_siniri ve üstü olan filmler "beğenilmiş" sayılır.
-    1'e ne kadar yakınsa, beğenilen filmler o kadar üst sıradadır.
+    AP@K: beğenilen filmler listenin üst sıralarında mı diye bakar, 1'e yakın olması iyidir.
+    Bu değer tek kullanıcı içindir, birçok kullanıcının ortalaması MAP@K olur.
     """
+    # Gerçek puanı 4 ve üstü olan filmleri beğenilmiş sayıyoruz
     gercek_puanlar = np.asarray(gercek_puanlar, dtype=float)
     tahmin_puanlari = np.asarray(tahmin_puanlari, dtype=float)
 
@@ -84,7 +84,8 @@ def ap_hesapla(gercek_puanlar, tahmin_puanlari, k=10, begeni_siniri=4):
     if begenilen.sum() == 0:
         return 0.0
 
-    # Tahmine göre ilk k film: her sıraya kadar beğenilenlerin oranı
+    # Her sırada, o sıraya kadarki filmlerin kaçta kaçı beğenilmiş (kesinlik)?
+    # Örneğin 1. ve 3. film beğenildiyse kesinlikler 1/1 ve 2/3, AP de bunların ortalaması olur
     sira = np.argsort(tahmin_puanlari)[::-1][:k]
     isabet = begenilen[sira]
     kesinlik = np.cumsum(isabet) / np.arange(1, len(isabet) + 1)
