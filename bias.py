@@ -1,11 +1,12 @@
 #*********************************************************
 # POPÜLERLİK CEZASI (BIAS) ANALİZİ
 #
-# User-based v2 ve item-based v3 için farklı ceza katsayılarını rastgele
-# seçilen kullanıcılarda dener: tahmin = tahmin - bias * normalized_pop
+# Popülerlik cezasının katsayısını (bias) değiştirince ne olduğunu ölçer:
 #
-# Tahminler her kullanıcı için bir kez hesaplanır, ceza değerleri sonradan
-# aynı tahminlere uygulanır. Hesap fonksiyonları model_comparison.py'den alınır.
+#   cezalı tahmin = tahmin - bias * popülerlik
+#
+# Katsayı büyüdükçe daha az bilinen filmler önerilir ama tahmin hatası artabilir.
+# User-based v2 ve item-based v3'ü 1000 kullanıcıda deniyoruz.
 #*********************************************************
 
 import numpy as np
@@ -16,28 +17,29 @@ from model_comparison import (veriyi_oku, kullanici_bazli_train_test_ayir, veriy
                               kullanici_benzerligi_hesapla, resnick_tahmini,
                               item_based_tahmini, en_iyiler)
 
-# Denenecek popülerlik ceza katsayıları (ara rapordaki liste)
+# Ara raporda planladığımız değerler. 0.0 cezasız durum, diğerlerini onunla kıyaslıyoruz
 bias_degerleri = [0.0, 0.2, 0.4, 0.6, 0.8]
 kullanici_sayisi = 1000
 
 #*********************************************************
 # 1. VERİNİN HAZIRLANMASI
 #*********************************************************
-# Modellerle aynı ayrım kullanılır (train_orani=0.70, seed=42)
+# Modellerle aynı train-test ayrımı
 print("Veri hazırlanıyor...")
 _, puanlar = veriyi_oku("dataset1m/movies.dat", "dataset1m/ratings.dat")
 train_puanlar, test_puanlar = kullanici_bazli_train_test_ayir(puanlar, train_orani=0.70, seed=42)
 veri = veriyi_hazirla(train_puanlar)
 test_gruplari = test_puanlar.groupby("userId")
 
-# Yalnızca kullanıcı 25 için: secilen_kullanicilar = [25]
+# Tohum sabit, model_comparison.py ile aynı 1000 kullanıcı seçiliyor
 secilen_kullanicilar = np.random.default_rng(0).choice(
     puanlar["userId"].unique(), size=kullanici_sayisi, replace=False)
 
 #*********************************************************
 # 2. HER BIAS DEĞERİNİN DENENMESİ
 #*********************************************************
-# Her (model, bias) çifti için: test tahminleri, NDCG'ler ve listelerin ortalama oyu
+# Her model ve bias değeri için gerçek puanları, tahminleri, NDCG'yi ve önerilen
+# filmlerin ortalama oyunu burada biriktiriyoruz
 modeller = ["UB v2", "IB v3"]
 kayitlar = {(m, b): {"gercek": [], "tahmin": [], "ndcg": [], "oy": []}
             for m in modeller for b in bias_degerleri}
@@ -51,12 +53,12 @@ for sira, user_id in enumerate(secilen_kullanicilar, start=1):
             (veri["matris"][hedef, veri["yeterli"]] > 0).sum() == 0:
         continue
 
-    # Cezasız tahminler
+    # Tahminleri cezasız olarak bir kere hesaplamak yetiyor, bias değerlerini sonra uyguluyoruz
     korelasyon, ortak_film = kullanici_benzerligi_hesapla(veri, hedef)
     ub, _ = resnick_tahmini(veri, hedef, korelasyon, ortak_film)
     ib = item_based_tahmini(veri, hedef)
 
-    # İki modelin de tahmin edebildiği test filmleri
+    # İki modelin de tahmin edebildiği test filmleri, karşılaştırma adil olsun diye
     test = test_gruplari.get_group(user_id)
     sutun = veri["filmler"].get_indexer(test["movieId"])
     gercek = test["rating"].to_numpy(dtype=float)[sutun >= 0]
@@ -76,12 +78,13 @@ for sira, user_id in enumerate(secilen_kullanicilar, start=1):
             if len(gercek) >= 10:       # sıralama ölçütü için en az 10 film
                 kayit["ndcg"].append(ndcg_hesapla(gercek, tahmin, k=10))
 
-            # User-based v2 filmleri 0.5-5 aralığına sınırladıktan sonra sıralar
+            # User-based önce kırpıp sonra sıralıyor, item-based önce sıralıyor. Modellerdeki gibi bıraktık
             skor = np.clip(cezali, 0.5, 5.0) if model_adi == "UB v2" else cezali
             oneriler = en_iyiler(skor, izlenmemis)
             if len(oneriler) > 0:
                 kayit["oy"].append(veri["film_oylari"][oneriler].mean())
 
+# RMSE bütün test puanları üzerinden, NDCG ve ortalama oy kullanıcıların ortalaması
 sonuc_df = pd.DataFrame([{
     "model": model_adi,
     "bias": b,
@@ -98,8 +101,9 @@ print(sonuc_df.to_string(index=False))
 #*********************************************************
 # 3. GRAFİK (RMSE, NDCG@10 ve popülerlik)
 #*********************************************************
-# Şekil IEEE'nin tek sütun genişliğindedir (3.5 inç), rapora %100 boyutta eklenmelidir.
-plt.rcParams.update({"font.size": 8, "axes.titlesize": 8, "axes.labelsize": 8,
+# Grafik IEEE şablonuna göre: tek sütun genişliği 3.5 inç, Times New Roman, 8 punto
+plt.rcParams.update({"font.family": "serif", "font.serif": ["Times New Roman", "Liberation Serif", "DejaVu Serif"],
+                     "font.size": 8, "axes.titlesize": 8, "axes.labelsize": 8,
                      "xtick.labelsize": 8, "ytick.labelsize": 8, "legend.fontsize": 8})
 
 fig, axes = plt.subplots(3, 1, figsize=(3.5, 4.4), sharex=True)
