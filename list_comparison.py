@@ -6,7 +6,7 @@ print("Modeller çalıştırılıyor...")
 
 # hybrid_model.py çalışınca dört liste de oluşur, uzun çıktıları gizlenir
 with contextlib.redirect_stdout(io.StringIO()):
-    from hybrid_model import (user_based_liste, item_based_liste, hybrid_list, hybrid_list_v2,
+    from hybrid_recommender import (user_based_liste, item_based_liste, hybrid_list, hybrid_list_v2,
                               user_based_rmse, item_based_rmse, aday_havuzu, filmler,
                               rasgele_kullanici_id, sure_yolu, aday_havuzu_olustur)
 from simulated_annealing import verileri_hazirla, min_max
