@@ -1,11 +1,11 @@
 #*********************************************************
 # NİŞ FİLM ÖNERİSİ
 #
-# Niş film: TRAIN'de 20-99 oy almış, az bilinen film.
-# Hedef kullanıcıya en çok benzeyen kişilerin puanlarına bakarak, bu kullanıcının
-# en çok beğeneceği tahmin edilen niş filmleri bulur (Resnick, user-based v2 ile aynı).
+# Train'de 20-99 oy almış filmlere niş film dedik. User-based ve item-based modeller
+# 100'den az oy alan filmleri önermediği için bu filmler listelere hiç giremiyordu.
 #
-# Bu dosya yalnızca filmleri bulur; listeye ekleme işini hybrid_model.py yapar.
+# Burada user-based v2'deki tahmin yöntemini kullanıp kullanıcının en çok beğeneceği
+# 2 niş filmi buluyoruz. Listeye ekleme işini hybrid_recommender.py yapıyor.
 #*********************************************************
 
 import numpy as np
@@ -20,21 +20,24 @@ from user_based_recommender_v2 import komsulari_sec_ve_tahmin_et
 def hedefin_korelasyonlarini_hesapla(train_puanlar, hedef_kullanici, min_degerlendirme=100):
     """
     Hedef kullanıcının diğer kullanıcılarla korelasyonunu ve ortak film sayısını hesaplar.
-    User-based v2'deki gibi yalnızca en az min_degerlendirme oy almış filmlere bakılır.
     """
+    # Benzer kullanıcıları yine en az 100 oy alan filmlerle buluyoruz. Niş filmleri az kişi
+    # izlediği için onlarla hesaplanan korelasyon güvenilir olmazdı
     film_sayilari = train_puanlar.groupby("movieId").size()
     yeterli_idler = film_sayilari[film_sayilari >= min_degerlendirme].index
 
     matris = train_puanlar[train_puanlar["movieId"].isin(yeterli_idler)].pivot_table(
         index="userId", columns="movieId", values="rating")
 
-    # Yalnızca hedef kullanıcının puanladığı filmler
+    # Matriste yalnızca hedef kullanıcının puanladığı filmleri bırakıyoruz
     hedef_puanlari = matris.loc[hedef_kullanici].dropna()
     ortak_matris = matris[hedef_puanlari.index].drop(index=hedef_kullanici)
 
     ortak_film_sayisi = ortak_matris.notna().sum(axis=1)
+    # Ortak film sayısı 5 veya daha az olanlar komşu olamıyor
     ortak_film_sayisi = ortak_film_sayisi[ortak_film_sayisi > 5]
 
+    # Pearson korelasyonu, ikisinin de puanladığı filmler üzerinden
     with np.errstate(invalid="ignore", divide="ignore"):
         korelasyon = ortak_matris.loc[ortak_film_sayisi.index].T.corrwith(hedef_puanlari)
 
@@ -59,19 +62,19 @@ def nis_filmleri_bul(
     nis_sayisi=2
 ):
     """
-    Bu kullanıcının en çok beğeneceği tahmin edilen niş filmleri döndürür.
-    haric_filmler : önerilmemesi gereken filmlerin movieId'leri (örneğin zaten listede olanlar)
-    Döndürdüğü    : movieId, title, genres, predicted_rating, bes_puan_sayisi
+    Kullanıcının en çok beğeneceği tahmin edilen niş filmleri döndürür.
+    haric_filmler: önerilmemesi gereken filmler, yani zaten hibrit listede olanlar
     """
     train_puanlar, _ = kullanici_bazli_train_test_ayir(
         puanlar, train_orani=train_orani, seed=seed)
 
-    # Niş filmleri belirle (20-99 oy)
+    # 20'den az oy alan filmleri almıyoruz, birkaç kişinin puanıyla sağlıklı tahmin çıkmaz
     film_sayilari = train_puanlar.groupby("movieId").size()
     nis_idler = film_sayilari[
         (film_sayilari >= min_nis_oy) & (film_sayilari < min_degerlendirme)].index
 
-    # Hedef kullanıcıya benzeyen kişileri bul ve filmlerin puanını tahmin et (Resnick)
+    # User-based v2'deki Resnick formülüyle aynı tahmin. Tek fark oy sınırının 100 yerine 20 olması.
+    # Popülerlik cezası uygulamıyoruz, bu filmlerin oyu zaten az olduğu için ceza sıfıra yakın çıkardı
     print("\nNiş filmler için puan tahmini yapılıyor...")
     korelasyonlar = hedefin_korelasyonlarini_hesapla(
         train_puanlar, hedef_kullanici, min_degerlendirme)
@@ -79,7 +82,7 @@ def nis_filmleri_bul(
     _, tahminler = komsulari_sec_ve_tahmin_et(
         korelasyonlar, train_puanlar, hedef_kullanici, oy_siniri=min_nis_oy)
 
-    # Yalnızca niş filmleri al; izlenenleri ve hariç tutulanları çıkar
+    # Kullanıcının train'de veya test'te izlediği filmleri çıkarıyoruz, ona yeni film önermek istiyoruz
     izlenen_idler = puanlar[puanlar["userId"] == hedef_kullanici]["movieId"].unique()
 
     nis_adaylar = tahminler[
@@ -88,7 +91,8 @@ def nis_filmleri_bul(
         (~tahminler["movieId"].isin(haric_filmler))
     ]
 
-    # Bu kullanıcı için tahmini en yüksek 'nis_sayisi' kadar filmi seç
+    # Tahmini en yüksek 2 film. Eskiden en çok 5 puan alan filmleri seçiyorduk ve herkese aynı
+    # filmler çıkıyordu, şimdi öneri kişiye göre değişiyor
     nis_filmler = (
         nis_adaylar.sort_values("predicted_rating", ascending=False)
         .head(nis_sayisi)
@@ -96,7 +100,7 @@ def nis_filmleri_bul(
     )
     nis_filmler["predicted_rating"] = nis_filmler["predicted_rating"].clip(0.5, 5.0)
 
-    # Seçilen filmlere TRAIN'de kaç kişinin 5 puan verdiği
+    # Bilgi olarak, filme train'de kaç kişinin 5 puan verdiğini de ekliyoruz. Seçimi etkilemiyor
     bes_puan_sayilari = train_puanlar[train_puanlar["rating"] == 5].groupby("movieId").size()
     nis_filmler["bes_puan_sayisi"] = (
         nis_filmler["movieId"].map(bes_puan_sayilari).fillna(0).astype(int))
