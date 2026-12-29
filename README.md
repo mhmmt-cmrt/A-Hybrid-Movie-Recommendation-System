@@ -2,7 +2,7 @@
 
 A movie recommender built on the MovieLens 1M dataset. It combines **user-based** and **item-based collaborative filtering**, reduces popularity bias with a penalty, and uses **Simulated Annealing** to choose a final list of 10 movies with a high total score, many genres and a short total runtime.
 
-This project was developed for the Machine Learning course at Atatürk University. Code comments, program output and chart labels are in Turkish.
+This project was developed for the Recommender Systems course at Atatürk University. Code comments, program output and chart labels are in Turkish.
 
 ## How it works
 
